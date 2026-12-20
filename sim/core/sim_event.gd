@@ -1,0 +1,24 @@
+class_name SimEvent
+extends RefCounted
+
+const TYPE_FLEET_DEPARTED: String = "FleetDeparted"
+const TYPE_FLEET_ARRIVED: String = "FleetArrived"
+const TYPE_ORDER_REJECTED: String = "OrderRejected"
+
+var tick: int = 0
+var event_type: String = ""
+var data: Dictionary = {}
+
+
+func _init(p_tick: int = 0, p_event_type: String = "", p_data: Dictionary = {}) -> void:
+	tick = p_tick
+	event_type = p_event_type
+	data = p_data.duplicate(true)
+
+
+func to_dict() -> Dictionary:
+	return {
+		"tick": tick,
+		"event_type": event_type,
+		"data": data.duplicate(true),
+	}

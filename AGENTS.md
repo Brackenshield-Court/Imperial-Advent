@@ -1,0 +1,20 @@
+# Agent & Development Guidelines
+
+This repository implements a deterministic, headless-capable Godot 4.4 RTS simulation. Follow these rules strictly in all future slices:
+
+1. **Strict Separation (`sim/` vs `ui/`)**
+   - Everything under `sim/` MUST extend `RefCounted` (or be pure data). Never extend `Node`, `Node2D`, `Control`, or any scene-tree/rendering/audio class in `sim/`.
+   - Never reference `ui/` from `sim/`. Future UI in `ui/` reads `WorldState` / `SimEvent`s and enqueues `Command`s into `SimulationEngine`.
+
+2. **Fixed-Tick Determinism**
+   - `1 tick = 1 game hour` (integer ticks only). Never use frame `delta`, `Time`, or `OS` in `sim/`.
+   - All randomness MUST use `WorldState.rng` (`RandomNumberGenerator`). Never call global `randi()` or `randf()` in `sim/`.
+   - Iterate dictionary keys in sorted order (`keys.sort()`) whenever order affects state or events.
+   - Use `int` for ticks, IDs, and counts; `float` is allowed for continuous stats (hull, speed, coordinates).
+
+3. **Static Typing & Serialization**
+   - Use explicit static types on all variables, parameters, and return types.
+   - Every state/data class in `sim/` must implement `to_dict() -> Dictionary`.
+
+4. **Verification Gate**
+   - Always run `./tests/check.sh` and ensure it exits `0` with a final `PASS` line and zero `SCRIPT ERROR`s before committing.
