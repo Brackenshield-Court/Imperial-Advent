@@ -1,0 +1,16 @@
+# Godot 4+ auto-generated files
+.godot/
+.import/
+
+# Export / build artifacts
+build/
+exports/
+*.pck
+*.zip
+*.tar.gz
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*~
