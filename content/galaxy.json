@@ -1,0 +1,12 @@
+{
+  "min_planets_per_system": 1,
+  "max_planets_per_system": 5,
+  "max_lanes_per_system": 5,
+  "home_resource_jump_limit": 3,
+  "distance_per_tick": 10,
+  "min_system_distance": 40,
+  "map_density_scale": 1.8,
+  "extra_lane_chance": 0.35,
+  "home_guaranteed_richness_max": 2,
+  "planet_types": ["rocky", "gas_giant", "icy", "asteroid_belt"]
+}

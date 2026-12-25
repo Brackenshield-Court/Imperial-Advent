@@ -1,0 +1,8 @@
+{
+  "resources": [
+    {"id": "titanium_ore", "name": "Titanium Ore", "abundance_weight": 6, "planet_types": ["rocky", "asteroid_belt"], "unlocked_by": ""},
+    {"id": "tungsten_ore", "name": "Tungsten Ore", "abundance_weight": 3, "planet_types": ["rocky", "asteroid_belt"], "unlocked_by": ""},
+    {"id": "uranium_ore", "name": "Uranium Ore", "abundance_weight": 1, "planet_types": ["rocky", "icy"], "unlocked_by": ""},
+    {"id": "volatiles", "name": "Volatiles", "abundance_weight": 4, "planet_types": ["gas_giant", "icy"], "unlocked_by": ""}
+  ]
+}

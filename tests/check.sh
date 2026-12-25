@@ -51,4 +51,7 @@ if [[ "$FINAL_LINE" != "PASS" ]]; then
   exit 1
 fi
 
+echo "Running test suite (tests/run_tests.sh)..."
+bash "$ROOT_DIR/tests/run_tests.sh"
+
 echo "All checks passed."
