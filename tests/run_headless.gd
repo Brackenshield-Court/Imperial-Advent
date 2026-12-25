@@ -74,7 +74,6 @@ func _init() -> void:
 
 	var json_a: String = JSON.stringify(run_a)
 	var json_b: String = JSON.stringify(run_b)
-	var json_diff: String = JSON.stringify(run_diff)
 
 	# Check tick count
 	if int(run_a.get("tick", -1)) != 10:
@@ -123,11 +122,14 @@ func _init() -> void:
 	if not saw_arrived:
 		failures.append("Missing FleetArrived event")
 
+	var roll_a: int = int(run_a.get("last_heartbeat_roll", -1))
+	var roll_diff: int = int(run_diff.get("last_heartbeat_roll", -1))
+
 	# Check determinism
 	if json_a != json_b:
 		failures.append("Determinism check failed: same seed produced different state/events")
-	if json_a == json_diff:
-		failures.append("Seed sensitivity check failed: different seed produced identical state")
+	if roll_a == roll_diff:
+		failures.append("Seed sensitivity check failed: different seed produced identical last_heartbeat_roll (%d)" % roll_a)
 
 	print("=== RTS Sim Headless Verification (Slice 1) ===")
 	print("Final tick: %d" % int(run_a["tick"]))
@@ -136,10 +138,10 @@ func _init() -> void:
 	for ev_var: Variant in events:
 		var ev: Dictionary = ev_var as Dictionary
 		print("  [tick %d] %s -> %s" % [int(ev["tick"]), str(ev["event_type"]), JSON.stringify(ev["data"])])
-	print("Heartbeat roll (seed 4242): %s" % str(run_a["last_heartbeat_roll"]))
-	print("Heartbeat roll (seed 9999): %s" % str(run_diff["last_heartbeat_roll"]))
+	print("Heartbeat roll (seed 4242): %s" % str(roll_a))
+	print("Heartbeat roll (seed 9999): %s" % str(roll_diff))
 	print("Determinism match (seed 4242 == 4242): %s" % str(json_a == json_b))
-	print("Seed divergence (seed 4242 != 9999): %s" % str(json_a != json_diff))
+	print("Seed divergence (seed 4242 != 9999): %s" % str(roll_a != roll_diff))
 
 	if failures.is_empty():
 		print("PASS")
