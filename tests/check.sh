@@ -27,7 +27,7 @@ IMPORT_OUTPUT="$(timeout 30s godot --headless --path . --import 2>&1)" || {
   exit 1
 }
 echo "$IMPORT_OUTPUT"
-if echo "$IMPORT_OUTPUT" | grep -q "SCRIPT ERROR"; then
+if grep -q "SCRIPT ERROR" <<<"$IMPORT_OUTPUT"; then
   echo "FAIL: SCRIPT ERROR detected during --import"
   exit 1
 fi
@@ -40,15 +40,18 @@ RUN_OUTPUT="$(timeout 30s godot --headless --path . --script res://tests/run_hea
 }
 echo "$RUN_OUTPUT"
 
-if echo "$RUN_OUTPUT" | grep -q "SCRIPT ERROR"; then
+if grep -q "SCRIPT ERROR" <<<"$RUN_OUTPUT"; then
   echo "FAIL: SCRIPT ERROR detected during test run"
   exit 1
 fi
 
-FINAL_LINE="$(echo "$RUN_OUTPUT" | tail -n 1 | tr -d '\r')"
+FINAL_LINE="$(tail -n 1 <<<"$RUN_OUTPUT" | tr -d '\r')"
 if [[ "$FINAL_LINE" != "PASS" ]]; then
   echo "FAIL: Expected final line 'PASS', got '$FINAL_LINE'"
   exit 1
 fi
+
+echo "Running test suite (tests/run_tests.sh)..."
+bash "$ROOT_DIR/tests/run_tests.sh"
 
 echo "All checks passed."

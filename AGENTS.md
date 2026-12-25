@@ -18,3 +18,12 @@ This repository implements a deterministic, headless-capable Godot 4.4 RTS simul
 
 4. **Verification Gate**
    - Always run `./tests/check.sh` and ensure it exits `0` with a final `PASS` line and zero `SCRIPT ERROR`s before committing.
+   - Never weaken, skip, or edit a test to make broken code pass. If a test looks wrong, stop and report it.
+
+5. **State & Knowledge Discipline**
+   - Game state changes only through validated `Command`s processed by `SimulationEngine` (except initial world generation before play starts).
+   - Player knowledge (discovery, intel, known objects) lives in `sim/`, never in `ui/`. Generated world state holds full truth without ad-hoc explored flags until the discovery slice.
+
+6. **Scale & Content Separation**
+   - Per-tick simulation work scales with active entities/events, never with total galaxy size. Generation is not a tick phase.
+   - Data definitions and tunable content live in `content/` (JSON), loaded via `ContentLoader`; simulation logic lives in GDScript under `sim/`.

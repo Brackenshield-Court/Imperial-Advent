@@ -5,6 +5,7 @@ var tick: int = 0
 var seed: int = 0
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var last_heartbeat_roll: int = 0
+var home_system_id: int = 0
 
 var systems: Dictionary = {}
 var lanes: Dictionary = {}
@@ -47,6 +48,7 @@ func to_dict() -> Dictionary:
 		"seed": seed,
 		"rng_state": rng.state,
 		"last_heartbeat_roll": last_heartbeat_roll,
+		"home_system_id": home_system_id,
 		"systems": _serialize_registry(systems),
 		"lanes": _serialize_registry(lanes),
 		"planets": _serialize_registry(planets),
