@@ -6,7 +6,7 @@ const GENERATOR: String = "res://sim/generation/galaxy_generator.gd"
 const SYSTEM_COUNT: int = 30
 const SEEDS: int = 100
 const MAX_LANES: int = 5
-const HOME_JUMPS: int = 3
+const HOME_RICHNESS_MAX: int = 2
 const PLANET_TYPES: Dictionary = {
 	"titanium_ore": ["rocky", "asteroid_belt"],
 	"tungsten_ore": ["rocky", "asteroid_belt"],
@@ -161,16 +161,21 @@ func _check_galaxy(s: int, world: Dictionary) -> void:
 				queue.append(next)
 	_check(jumps.size() == systems.size(), tag + "galaxy is not fully connected")
 
-	var nearest: Dictionary = {}
+	var home_resources: Dictionary = {}
 	for key: String in planets:
 		var planet: Dictionary = planets[key]
-		var distance: int = jumps.get(int(planet["system_id"]), 1 << 30)
-		for resource_id: String in planet.get("deposits", {}):
-			nearest[resource_id] = mini(distance, nearest.get(resource_id, 1 << 30))
-	for resource_id: String in ["titanium_ore", "volatiles"]:
-		_check(nearest.get(resource_id, 99) == 0, tag + "home system lacks " + resource_id)
-	for resource_id: String in ["tungsten_ore", "uranium_ore"]:
-		_check(nearest.get(resource_id, 99) <= HOME_JUMPS, tag + "%s not within %d jumps of home" % [resource_id, HOME_JUMPS])
+		if int(planet["system_id"]) != home:
+			continue
+		var deposits: Dictionary = planet.get("deposits", {})
+		for resource_id: String in deposits:
+			home_resources[resource_id] = true
+			var richness: int = int(deposits[resource_id])
+			_check(
+				richness <= HOME_RICHNESS_MAX,
+				tag + "home planet %s deposit %s richness %d exceeds max %d" % [key, resource_id, richness, HOME_RICHNESS_MAX]
+			)
+	for resource_id: String in ["titanium_ore", "tungsten_ore", "uranium_ore", "volatiles"]:
+		_check(home_resources.has(resource_id), tag + "home system lacks " + resource_id)
 
 
 func _has_id(ids: Array, wanted: int) -> bool:

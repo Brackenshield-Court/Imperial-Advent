@@ -27,3 +27,8 @@ This repository implements a deterministic, headless-capable Godot 4.4 RTS simul
 6. **Scale & Content Separation**
    - Per-tick simulation work scales with active entities/events, never with total galaxy size. Generation is not a tick phase.
    - Data definitions and tunable content live in `content/` (JSON), loaded via `ContentLoader`; simulation logic lives in GDScript under `sim/`.
+
+7. **Decisions, Installation & Test Order**
+   - Read `docs/decisions.md` and `docs/ROADMAP.md` before starting any slice. Flag conflicts with the current task to the project owner and wait for an answer.
+   - Install or download nothing without asking the project owner.
+   - Write acceptance tests before writing the code they test.
