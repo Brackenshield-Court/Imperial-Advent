@@ -100,7 +100,6 @@ static func generate(state: WorldState, system_count: int = 30) -> void:
 	# 4. Select home system and enforce starting resource guarantees.
 	state.home_system_id = state.rng.randi_range(1, system_count)
 	var home_richness_max: int = int(config["home_guaranteed_richness_max"])
-	var jump_limit: int = int(config["home_resource_jump_limit"])
 	_ensure_home_resources(
 		state,
 		state.home_system_id,
@@ -108,7 +107,6 @@ static func generate(state: WorldState, system_count: int = 30) -> void:
 		resources_by_id,
 		max_planets,
 		home_richness_max,
-		jump_limit,
 		next_planet_id
 	)
 
@@ -427,7 +425,6 @@ static func _ensure_home_resources(
 	resources_by_id: Dictionary,
 	max_planets: int,
 	home_richness_max: int,
-	_jump_limit: int,
 	next_planet_id: int
 ) -> void:
 	var home: StarSystem = state.systems[home_id]

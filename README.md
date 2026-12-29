@@ -23,10 +23,11 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/run_headless.gd
 ```
 
-Dump a generated galaxy as readable text for any seed:
+Dump a generated galaxy as readable text for any seed (a fresh clone needs the `--import` step before the dump command works):
 
 ```bash
-godot --headless --script res://tools/dump_galaxy.gd -- --seed=42
+godot --headless --path . --import
+godot --headless --path . --script res://tools/dump_galaxy.gd -- --seed=42
 ```
 
 ## Folder Responsibilities

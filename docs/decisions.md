@@ -33,3 +33,53 @@
 7. **Backwards-compatible data classes & no premature discovery flags**
    - New fields on `Lane` (`distance`), `Planet` (`planet_type`, `size`, `deposits`), and `WorldState` (`home_system_id`) use default trailing constructor arguments and are serialized in `to_dict()` (with sorted deposit keys).
    - No `explored` or `known` flags are added; discovery belongs to Slice 8.
+
+## Decisions of 2026-12-29 (Slice 2b cleanup)
+
+1. **Home system has small deposits of all four resources**
+   - Decided by the project owner, 2026-12-29.
+   - The home system guarantees small deposits of titanium ore, tungsten ore, uranium ore and volatiles. The existing cap of richness 2 remains.
+   - Supersedes: the Slice 2 prompt rule that home has only titanium ore and volatiles, with tungsten and uranium within 3 jumps. Confirms Slice 2 decision 5 above.
+
+2. **Rerouting a fleet mid-jump**
+   - Decided by the project owner, 2026-12-29.
+   - A fleet that receives a new order completes its current jump before following the new order.
+   - Supersedes: nothing; this resolves a previously open question.
+
+3. **Cleanup before Slice 3 and removal of an unused setting**
+   - Decided by the project owner, 2026-12-29.
+   - Complete Slice 2b cleanup before Slice 3. Remove the unused `home_resource_jump_limit` setting.
+   - Supersedes: the use of `home_resource_jump_limit` introduced for the old Slice 2 home-start rule.
+
+4. **Development workflow**
+   - Decided by the project owner, 2026-12-29.
+   - For now, Antigravity builds each slice from a specification, and the result is reviewed before the project owner merges.
+   - `docs/ROADMAP.md` and `docs/decisions.md` are authoritative; other copies are summaries. Use a shared slice template, write acceptance tests before code, and end each slice with a learning walkthrough.
+   - Supersedes: keeping the roadmap outside the repository.
+
+5. **Godot version**
+   - Recorded at the request of the project owner, 2026-12-29.
+   - The project uses Godot `4.4.1.stable.official.49a5bc7b6`. Check the installed version before working and stop if it is missing or different.
+   - Supersedes: nothing; it narrows the earlier general reference to Godot 4.4.
+
+6. **Earlier hauling prototype**
+   - Decided by the project owner, 2026-12-29.
+   - Add Slice 6b, an automatic hauling prototype right after Slice 6 and before Slice 7.
+   - Supersedes: first building automatic hauling in Slice 9.
+
+7. **Fixed test ship classes**
+   - Decided by the project owner, 2026-12-29.
+   - Defer the component designer. Use a few fixed base classes named `TEST-<role>`, such as `TEST-hauler` and `TEST-scout`.
+   - Supersedes: building the component designer in Slice 7 of the MVP.
+
+8. **Player pressure and logistics controls**
+   - Decided by the project owner, 2026-12-29.
+   - Use uneven resources, building slots split into planetary and orbital slots, and upkeep. Depletion is undecided and deferred.
+   - Players control logistics with both stock targets and priorities.
+   - Supersedes: leaving the source of player pressure and the logistics controls undecided.
+
+9. **Production chains and energy**
+   - Decided by the project owner, 2026-12-29.
+   - Use a recipe model that accepts multiple inputs, so additional resources can enter at any step alongside refining and combining. Specific recipes remain undecided.
+   - Refining uses energy rather than fuel. Energy is produced by planetary reactors, power stations and similar buildings. Ships still burn fuel per jump.
+   - Supersedes: any earlier assumption or proposal that refining consumes fuel.
