@@ -29,6 +29,14 @@ func connects(p_from_system_id: int, p_to_system_id: int) -> bool:
 	)
 
 
+func other_system(p_from_system_id: int) -> int:
+	if system_a_id == p_from_system_id:
+		return system_b_id
+	if system_b_id == p_from_system_id:
+		return system_a_id
+	return -1
+
+
 func to_dict() -> Dictionary:
 	return {
 		"id": id,

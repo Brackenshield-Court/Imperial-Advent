@@ -83,3 +83,24 @@
    - Use a recipe model that accepts multiple inputs, so additional resources can enter at any step alongside refining and combining. Specific recipes remain undecided.
    - Refining uses energy rather than fuel. Energy is produced by planetary reactors, power stations and similar buildings. Ships still burn fuel per jump.
    - Supersedes: any earlier assumption or proposal that refining consumes fuel.
+
+## Decisions of 2026-12-29 (Slice 3 pathfinding)
+
+1. **Lane density**
+   - Decided by the project owner, 2026-12-29.
+   - `extra_lane_chance` and its loader default are `0.05`.
+   - Supersedes: `0.35` in Slice 2 decision 2, and resolves the open lane-density question.
+2. **Route selection**
+   - Decided by the project owner, 2026-12-29.
+   - Routes use the lowest total `travel_ticks`, with a deterministic tie-break.
+   - Implementation detail: break ties by fewer lanes, then by a fixed rule based on IDs.
+   - Routing should leave a small place for fuel limits and fog-of-war restrictions later, without building them now.
+   - Supersedes: single-hop-only movement.
+3. **Movement events**
+   - Decided by the project owner, 2026-12-29.
+   - Log departure and final arrival. Intermediate systems emit a separate `FleetPassedThrough` event.
+   - Supersedes: nothing.
+4. **Rerouting**
+   - Decided by the project owner, 2026-12-29.
+   - A fleet given a new order mid-jump finishes its current jump, then follows the new route.
+   - Supersedes: rejecting all orders while a fleet is in transit. Confirms Slice 2b decision 2.

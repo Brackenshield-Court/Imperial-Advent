@@ -2,10 +2,47 @@ class_name SimulationEngine
 extends RefCounted
 
 var state: WorldState
+var _route_cache: Dictionary = {}
+var _active_fleet_ids: Dictionary = {}
 
 
 func _init(p_state: WorldState) -> void:
+	set_state(p_state)
+
+
+func set_state(p_state: WorldState) -> void:
 	state = p_state
+	clear_route_cache()
+	_rebuild_active_fleets()
+
+
+func clear_route_cache() -> void:
+	_route_cache.clear()
+
+
+func _rebuild_active_fleets() -> void:
+	_active_fleet_ids.clear()
+	if state == null:
+		return
+	for fleet_key: Variant in state.fleets.keys():
+		var fleet: Fleet = state.fleets[fleet_key]
+		if fleet.in_transit:
+			_active_fleet_ids[fleet.id] = true
+
+
+func find_route(
+	origin_id: int,
+	destination_id: int,
+	exclude: Callable = Callable()
+) -> Array[Dictionary]:
+	if exclude.is_valid():
+		return Pathfinder.find_route(state, origin_id, destination_id, exclude)
+	var key: Vector2i = Vector2i(origin_id, destination_id)
+	if _route_cache.has(key):
+		return Pathfinder.copy_route(_route_cache[key])
+	var route: Array[Dictionary] = Pathfinder.find_route(state, origin_id, destination_id)
+	_route_cache[key] = Pathfinder.copy_route(route)
+	return Pathfinder.copy_route(route)
 
 
 func enqueue_move_fleet(p_target_tick: int, p_fleet_id: int, p_destination_system_id: int) -> Command:
@@ -43,12 +80,13 @@ func step() -> Array[SimEvent]:
 			return a.sequence_number < b.sequence_number
 	)
 
+	var route_finder: Callable = Callable(self, "find_route")
 	for cmd: Command in due_commands:
-		var cmd_event: SimEvent = MovementSystem.apply_command(state, cmd)
+		var cmd_event: SimEvent = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids)
 		tick_events.append(cmd_event)
 
-	# Phase 2: Movement resolution
-	var movement_events: Array[SimEvent] = MovementSystem.step(state)
+	# Phase 2: Movement resolution (visits only active moving fleets)
+	var movement_events: Array[SimEvent] = MovementSystem.step(state, _active_fleet_ids)
 	for ev: SimEvent in movement_events:
 		tick_events.append(ev)
 

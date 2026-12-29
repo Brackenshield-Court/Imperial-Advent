@@ -10,6 +10,8 @@ var in_transit: bool = false
 var destination_system_id: int = -1
 var lane_id: int = -1
 var arrival_tick: int = -1
+var final_destination_system_id: int = -1
+var remaining_route: Array[Dictionary] = []
 
 
 func _init(
@@ -24,7 +26,19 @@ func _init(
 	ship_ids = p_ship_ids.duplicate()
 
 
+func clear_route() -> void:
+	in_transit = false
+	destination_system_id = -1
+	lane_id = -1
+	arrival_tick = -1
+	final_destination_system_id = -1
+	remaining_route = []
+
+
 func to_dict() -> Dictionary:
+	var copied_route: Array[Dictionary] = []
+	for hop: Dictionary in remaining_route:
+		copied_route.append(hop.duplicate(true))
 	return {
 		"id": id,
 		"name": name,
@@ -34,4 +48,6 @@ func to_dict() -> Dictionary:
 		"destination_system_id": destination_system_id,
 		"lane_id": lane_id,
 		"arrival_tick": arrival_tick,
+		"final_destination_system_id": final_destination_system_id,
+		"remaining_route": copied_route,
 	}

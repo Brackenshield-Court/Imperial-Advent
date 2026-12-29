@@ -15,7 +15,7 @@ The MVP is done when a scripted bot can play from start to finish, reaching plac
 - 1 tick = 1 game hour. Seeded RNG, fixed ticks. No replays or multiplayer.
 - Views: planet management, solar system and galaxy. Text menus first; the same structure should support the later visual version.
 - Travel is along fixed lanes. A fleet that receives a new order mid-jump completes its current jump before following the new order.
-- Galaxy: 30 generated systems for the MVP, built so it can later grow to about 2,000. Systems start unexplored; discovery is added in Slice 8. Lane density stays at `extra_lane_chance` 0.35 until the project owner decides otherwise.
+- Galaxy: 30 generated systems for the MVP, built so it can later grow to about 2,000. Systems start unexplored; discovery is added in Slice 8. Lane density is `extra_lane_chance` 0.05.
 - Resources are distributed unevenly, and the home system has small deposits of all four starting resources, with richness capped at 2. Richer deposits outside the home system encourage expansion.
 - Starting resources are recognizable real-world ones: titanium, tungsten and uranium, each as raw ore and refined metal, plus volatiles refined into fuel. Research later unlocks sci-fi materials and components.
 - Production chains refine, join and combine resources. More base resources may be added later. Later stages can include chemical processes and advanced high-tech processes. Additional resources can enter at any step.
@@ -45,7 +45,7 @@ Headless Godot project, fixed-tick engine, commands, fleets of individual ships,
 
 Done when the same seed gives the same galaxy, every system is reachable, and a 2,000-system generation and 1,000 ticks run within a set time budget.
 
-### Slice 2b: Cleanup before Slice 3
+### Slice 2b: Cleanup before Slice 3 (done)
 
 Add this roadmap and the current decisions to the repo, tighten the home-system test, remove the unused home-resource jump setting, and fix the README dump command.
 
@@ -53,7 +53,7 @@ Done when the changes in `docs/slices/02b-cleanup.md` are merged and checks pass
 
 ### Slice 3: Pathfinding and multi-hop orders
 
-- Shortest route across lanes, cached.
+- Route with the lowest total `travel_ticks`, cached outside world state, with a deterministic tie-break. Log departure, final arrival, and separate pass-through events.
 - `MoveFleet` takes a destination system and follows the route. A new order received mid-jump takes effect after the current jump ends.
 
 Done when a fleet crosses several systems, a redirected fleet finishes its current jump before rerouting, and unreachable or invalid orders produce rejection events.
@@ -172,7 +172,6 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Orbital slots:** which buildings use orbital slots and which use planetary slots.
 - **Recipes:** the specific recipes and quantities.
 - **Depletion:** deferred. Undecided whether deposits run out or decline.
-- **Lane density:** whether to lower `extra_lane_chance`; changing it from 0.35 to 0.05 has been proposed. Keep 0.35 until decided.
 - **Armour:** whether to leave armour out until combat exists or give it another use.
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.
 - **Fleet splitting and merging:** whether to add splitting and merging fleets.

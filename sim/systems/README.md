@@ -5,11 +5,14 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
 1. **Command Phase (`MovementSystem.apply_command`)**
    - Pops all queued `Command` objects where `target_tick <= state.tick`.
    - Sorts due commands by `(target_tick, sequence_number)`.
-   - Validates and applies each command, emitting `FleetDeparted` or `OrderRejected` `SimEvent`s.
+   - Uses `Pathfinder` (via `SimulationEngine`'s per-engine route cache) over `StarSystem.lane_ids` to validate and compute routes.
+   - Validates and applies each command, emitting `FleetDeparted` (idle fleet starting a journey), `FleetRedirected` (in-transit fleet rerouted after finishing its current jump), or `OrderRejected` `SimEvent`s.
 
 2. **Movement Phase (`MovementSystem.step`)**
-   - Iterates fleets in ascending integer ID order.
-   - Any fleet with `in_transit == true` and `arrival_tick == state.tick` completes its jump, updates `system_id`, clears transit fields, and emits a `FleetArrived` `SimEvent`.
+   - Iterates only active moving fleet IDs (tracked on `SimulationEngine`, rebuilt from `Fleet.in_transit` when state is set) in ascending integer ID order.
+   - When `arrival_tick == state.tick`, moves the fleet to `destination_system_id`:
+     - If `remaining_route` is empty, clears route state, removes the fleet from active tracking, and emits `FleetArrived`.
+     - Otherwise pops the next hop immediately on the same tick, updates `destination_system_id`, `lane_id`, and `arrival_tick`, and emits a separate `FleetPassedThrough` event (without emitting arrival or departure events).
 
 3. **Heartbeat Phase (`HeartbeatSystem.step`)**
    - Draws one integer from `state.rng` (`state.rng.randi()`) and stores it in `state.last_heartbeat_roll`.

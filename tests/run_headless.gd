@@ -56,8 +56,8 @@ func _run_scenario(p_seed: int) -> Dictionary:
 
 	# Valid move: Sol (1) -> Alpha Centauri (2) via Lane 1 (4 ticks)
 	engine.enqueue_move_fleet(0, 1, 2)
-	# Invalid move: Fleet 1 -> Sirius (3) while in transit / no direct lane
-	engine.enqueue_move_fleet(1, 1, 3)
+	# Invalid move: Fleet 1 -> nonexistent system 99 while in transit
+	engine.enqueue_move_fleet(1, 1, 99)
 
 	for _t: int in range(10):
 		engine.step()

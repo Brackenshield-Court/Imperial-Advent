@@ -111,7 +111,7 @@ static func load_galaxy_config(path: String = GALAXY_PATH) -> Dictionary:
 		"distance_per_tick": int(root["distance_per_tick"]),
 		"min_system_distance": int(root["min_system_distance"]),
 		"map_density_scale": float(root.get("map_density_scale", 1.8)),
-		"extra_lane_chance": float(root.get("extra_lane_chance", 0.35)),
+		"extra_lane_chance": float(root.get("extra_lane_chance", 0.05)),
 		"home_guaranteed_richness_max": int(root.get("home_guaranteed_richness_max", 2)),
 		"planet_types": planet_types,
 	}
