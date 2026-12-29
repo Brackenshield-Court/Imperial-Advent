@@ -177,4 +177,3 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.
 - **Fleet splitting and merging:** whether to add splitting and merging fleets.
 - **Fuel tuning:** fuel burn amounts, tank sizes and refuelling speed.
-~~~~
