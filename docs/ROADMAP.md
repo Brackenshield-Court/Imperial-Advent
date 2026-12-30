@@ -81,7 +81,7 @@ Done when a planet's stockpile grows as expected and the planet view shows it.
 
 Done when a planet builds a building, runs a two-step chain, and stalls cleanly when an input or energy is missing.
 
-### Slice 6b: Automatic hauling prototype
+### Slice 6b: Automatic hauling prototype (done — headless verified; manual playtest queued post-Slice-8)
 
 - A rough prototype with two pre-owned planets and a few pre-placed `TEST-hauler` ships.
 - Show why each hauler took or skipped a job.
@@ -171,6 +171,7 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Upkeep:** Slice 5 charges fission reactors 1 uranium per 24 ticks as a provisional MVP default. Pending project-owner review after Slice 8.
 - **Orbital slots:** Slice 5 defines provisional planetary and orbital buildings and slot counts. Pending project-owner review after Slice 8.
 - **Recipes:** Slice 6 adds five provisional recipes and hull parts as a design spec MVP default. Pending project-owner review after Slice 8; final recipes and quantities remain undecided.
+- **Automatic hauling:** Slice 6b uses provisional hauling, reservation, and prototype defaults. Pending project-owner review and manual playtesting after Slice 8.
 - **Depletion:** deferred. Undecided whether deposits run out or decline.
 - **Armour:** whether to leave armour out until combat exists or give it another use.
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.

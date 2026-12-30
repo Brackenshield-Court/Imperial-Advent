@@ -184,3 +184,43 @@ Items marked **MVP default** are design spec defaults, **flagged for project-own
 
 5. **Active planets**
    - `_active_planet_ids` includes planets with buildings or a non-empty construction queue. `EconomySystem` visits only those planets, in sorted ID order.
+
+## Decisions of 2026-12-30 (Slice 6b automatic hauling prototype)
+
+Items 1–6 are **design spec MVP defaults, flagged for project-owner review after Slice 8**. They are provisional implementation choices, not final balance decisions.
+
+1. **Stock targets and cargo — MVP default, review after Slice 8**
+   - The keep level equals the stock target. A planet requests the difference below its target and offers the difference above it.
+   - Only resources with an explicit stock target participate in hauling on that planet. A target of zero offers the entire stock of that resource. This avoids exporting resources for which the player has not set a policy.
+   - Missing priority defaults to 1. `TEST-hauler` ships carry 50 units; fleet capacity is the sum of its ships' capacities.
+
+2. **Matching and reservations — MVP default, review after Slice 8**
+   - Fleets are considered by ascending fleet ID. Requests sort by priority descending, remaining deficit descending, planet ID ascending, and resource ID ascending. Offers sort by remaining surplus descending and planet ID ascending.
+   - Active jobs and queued assignments reserve destination demand until delivery. Only jobs awaiting pickup reserve source surplus.
+   - There is no distance limit and no minimum shipment size. With continuous refining, the prototype therefore dispatches some small shipments.
+
+3. **Command timing — MVP default, review after Slice 8**
+   - After movement and economy, haulers queue commands for the next tick. Those commands are validated and applied in the normal command phase.
+   - A hauler finishes its deliveries before selecting another job and otherwise waits at its current system.
+
+4. **Changing conditions — MVP default, review after Slice 8**
+   - If source surplus decreases before pickup, the hauler loads the remaining available amount. If none remains, it waits and retains its job.
+   - If a route becomes unavailable during a job, the hauler retains the job and retries on later ticks.
+   - Manual movement does not disable automatic hauling; an automatic hauler resumes its job or selects work when idle.
+   - `SetAutoHaul` can disable a fleet before pickup and releases that unpicked job. Disabling is rejected while the fleet carries cargo.
+
+5. **Decision visibility — MVP default, review after Slice 8**
+   - `HaulSkipped` is emitted when a hauler changes to a new skip reason, including the first tick of transit.
+   - While in transit, `last_haul_decision` becomes `Skipped: in transit`, as specified. The original assignment explanation remains in the `HaulAssigned` event.
+
+6. **Prototype fixture — MVP default, review after Slice 8**
+   - `NewGameSetup.create_hauling_prototype()` creates Extractor World and Refinery World in directly connected systems, with two automatic haulers.
+   - Refinery World is the lowest-ID rocky or icy planet among directly neighboring systems. Extractor World retains its starting mine, and Refinery World continuously consumes ore.
+   - The default main scene still starts the normal sandbox. The prototype is exercised by headless tests.
+
+7. **Active tracking**
+   - `SimulationEngine.set_state()` rebuilds `_owned_planet_ids` and `_auto_hauler_fleet_ids`. `SetAutoHaul` updates fleet tracking incrementally.
+   - Future ownership or fleet-creation commands must call `refresh_planet_tracking()` or `refresh_hauler_tracking()` for affected entities.
+
+8. **Verification**
+   - Per project-owner approval, Slice 6b is verified by automated headless tests. Manual playtesting is deferred to the post-Slice-8 review.

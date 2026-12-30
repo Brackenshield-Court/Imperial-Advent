@@ -161,10 +161,54 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 				str(d.get("recipe_id", "")),
 			]
 		return "[Tick %d] %s: %s on %s" % [ev.tick, ev.event_type, action, planet_name]
+	if ev.event_type in [
+		SimEvent.TYPE_STOCK_TARGET_SET,
+		SimEvent.TYPE_AUTO_HAUL_CHANGED,
+		SimEvent.TYPE_HAUL_ASSIGNED,
+		SimEvent.TYPE_HAUL_LOADED,
+		SimEvent.TYPE_HAUL_DELIVERED,
+		SimEvent.TYPE_HAUL_SKIPPED,
+	]:
+		var planet_id: int = int(d.get("planet_id", -1))
+		var planet_name: String = _hauling_planet_name(state, planet_id)
+		var fleet_id: int = int(d.get("fleet_id", -1))
+		var fleet_name: String = "Fleet %d" % fleet_id
+		if state.fleets.has(fleet_id):
+			fleet_name = "Fleet %d (%s)" % [fleet_id, (state.fleets[fleet_id] as Fleet).name]
+		var goods: String = "%d %s" % [int(d.get("amount", 0)), str(d.get("resource_id", ""))]
+		var detail: String = ""
+		match ev.event_type:
+			SimEvent.TYPE_STOCK_TARGET_SET:
+				detail = "%s stock target for %s set to %d (priority %d)" % [
+					planet_name, str(d.get("resource_id", "")),
+					int(d.get("target", 0)), int(d.get("priority", 1)),
+				]
+			SimEvent.TYPE_AUTO_HAUL_CHANGED:
+				detail = "%s auto-haul %s" % [fleet_name, "ON" if bool(d.get("enabled", false)) else "OFF"]
+			SimEvent.TYPE_HAUL_ASSIGNED:
+				detail = "%s assigned %s from %s -> %s: %s" % [
+					fleet_name, goods,
+					_hauling_planet_name(state, int(d.get("source_planet_id", -1))),
+					_hauling_planet_name(state, int(d.get("dest_planet_id", -1))),
+					str(d.get("reason", "")),
+				]
+			SimEvent.TYPE_HAUL_LOADED:
+				detail = "%s loaded %s at %s" % [fleet_name, goods, planet_name]
+			SimEvent.TYPE_HAUL_DELIVERED:
+				detail = "%s delivered %s to %s" % [fleet_name, goods, planet_name]
+			SimEvent.TYPE_HAUL_SKIPPED:
+				detail = "%s: %s" % [fleet_name, str(d.get("reason", ""))]
+		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]
 	return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, str(d)]
+
+
+func _hauling_planet_name(state: WorldState, planet_id: int) -> String:
+	if state.planets.has(planet_id):
+		return (state.planets[planet_id] as Planet).name
+	return "Planet %d" % planet_id
 
 
 func _sys_name(state: WorldState, sys_id: int) -> String:
