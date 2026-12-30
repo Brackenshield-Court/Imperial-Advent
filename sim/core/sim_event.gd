@@ -6,6 +6,9 @@ const TYPE_FLEET_ARRIVED: String = "FleetArrived"
 const TYPE_FLEET_PASSED_THROUGH: String = "FleetPassedThrough"
 const TYPE_FLEET_REDIRECTED: String = "FleetRedirected"
 const TYPE_ORDER_REJECTED: String = "OrderRejected"
+const TYPE_BUILDING_PLACED: String = "BuildingPlaced"
+const TYPE_BUILDING_STALLED: String = "BuildingStalled"
+const TYPE_BUILDING_RESUMED: String = "BuildingResumed"
 
 var tick: int = 0
 var event_type: String = ""

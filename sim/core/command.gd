@@ -2,6 +2,7 @@ class_name Command
 extends RefCounted
 
 const TYPE_MOVE_FLEET: String = "MoveFleet"
+const TYPE_PLACE_BUILDING: String = "PlaceBuilding"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -34,6 +35,23 @@ static func move_fleet(
 		{
 			"fleet_id": p_fleet_id,
 			"destination_system_id": p_destination_system_id,
+		}
+	)
+
+
+static func place_building(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_building_id: String
+) -> Command:
+	return Command.new(
+		p_target_tick,
+		p_sequence_number,
+		TYPE_PLACE_BUILDING,
+		{
+			"planet_id": p_planet_id,
+			"building_id": p_building_id,
 		}
 	)
 

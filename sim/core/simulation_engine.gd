@@ -4,6 +4,8 @@ extends RefCounted
 var state: WorldState
 var _route_cache: Dictionary = {}
 var _active_fleet_ids: Dictionary = {}
+var _active_planet_ids: Dictionary = {}
+var _economy: EconomySystem = EconomySystem.new()
 
 
 func _init(p_state: WorldState) -> void:
@@ -14,6 +16,7 @@ func set_state(p_state: WorldState) -> void:
 	state = p_state
 	clear_route_cache()
 	_rebuild_active_fleets()
+	_rebuild_active_planets()
 
 
 func clear_route_cache() -> void:
@@ -28,6 +31,18 @@ func _rebuild_active_fleets() -> void:
 		var fleet: Fleet = state.fleets[fleet_key]
 		if fleet.in_transit:
 			_active_fleet_ids[fleet.id] = true
+
+
+func _rebuild_active_planets() -> void:
+	_active_planet_ids.clear()
+	if state == null:
+		return
+	var planet_ids: Array = state.planets.keys()
+	planet_ids.sort()
+	for key: Variant in planet_ids:
+		var planet: Planet = state.planets[key]
+		if not planet.buildings.is_empty():
+			_active_planet_ids[planet.id] = true
 
 
 func find_route(
@@ -49,6 +64,14 @@ func enqueue_move_fleet(p_target_tick: int, p_fleet_id: int, p_destination_syste
 	var seq: int = state.next_sequence_number
 	state.next_sequence_number += 1
 	var cmd: Command = Command.move_fleet(p_target_tick, seq, p_fleet_id, p_destination_system_id)
+	state.command_queue.append(cmd)
+	return cmd
+
+
+func enqueue_place_building(p_target_tick: int, p_planet_id: int, p_building_id: String) -> Command:
+	var seq: int = state.next_sequence_number
+	state.next_sequence_number += 1
+	var cmd: Command = Command.place_building(p_target_tick, seq, p_planet_id, p_building_id)
 	state.command_queue.append(cmd)
 	return cmd
 
@@ -82,7 +105,11 @@ func step() -> Array[SimEvent]:
 
 	var route_finder: Callable = Callable(self, "find_route")
 	for cmd: Command in due_commands:
-		var cmd_event: SimEvent = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids)
+		var cmd_event: SimEvent
+		if cmd.command_type == Command.TYPE_PLACE_BUILDING:
+			cmd_event = _economy.apply_place_building(state, cmd, _active_planet_ids)
+		else:
+			cmd_event = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids)
 		tick_events.append(cmd_event)
 
 	# Phase 2: Movement resolution (visits only active moving fleets)
@@ -90,10 +117,15 @@ func step() -> Array[SimEvent]:
 	for ev: SimEvent in movement_events:
 		tick_events.append(ev)
 
-	# Phase 3: Heartbeat RNG draw
+	# Phase 3: Planetary economy (visits only active planet IDs)
+	var economy_events: Array[SimEvent] = _economy.step(state, _active_planet_ids)
+	for ev: SimEvent in economy_events:
+		tick_events.append(ev)
+
+	# Phase 4: Heartbeat RNG draw
 	HeartbeatSystem.step(state)
 
-	# Phase 4: Record events and advance tick
+	# Phase 5: Record events and advance tick
 	for ev: SimEvent in tick_events:
 		state.event_log.append(ev)
 

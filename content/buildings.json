@@ -1,0 +1,12 @@
+{
+  "buildings": [
+    {"id":"titanium_mine","name":"Titanium Mine","slot_type":"planetary","allowed_planet_types":["rocky"],"extracts_resource":"titanium_ore","base_output_per_tick":2,"energy_output":0,"energy_use":1,"upkeep":{},"build_cost":{"titanium":20},"build_ticks":12,"unlocked_by":""},
+    {"id":"orbital_titanium_rig","name":"Orbital Titanium Rig","slot_type":"orbital","allowed_planet_types":["asteroid_belt"],"extracts_resource":"titanium_ore","base_output_per_tick":2,"energy_output":0,"energy_use":1,"upkeep":{},"build_cost":{"titanium":25},"build_ticks":14,"unlocked_by":""},
+    {"id":"tungsten_mine","name":"Tungsten Mine","slot_type":"planetary","allowed_planet_types":["rocky"],"extracts_resource":"tungsten_ore","base_output_per_tick":2,"energy_output":0,"energy_use":2,"upkeep":{},"build_cost":{"titanium":25},"build_ticks":14,"unlocked_by":""},
+    {"id":"orbital_tungsten_rig","name":"Orbital Tungsten Rig","slot_type":"orbital","allowed_planet_types":["asteroid_belt"],"extracts_resource":"tungsten_ore","base_output_per_tick":2,"energy_output":0,"energy_use":2,"upkeep":{},"build_cost":{"titanium":30},"build_ticks":16,"unlocked_by":""},
+    {"id":"uranium_mine","name":"Uranium Mine","slot_type":"planetary","allowed_planet_types":["rocky","icy"],"extracts_resource":"uranium_ore","base_output_per_tick":1,"energy_output":0,"energy_use":2,"upkeep":{},"build_cost":{"titanium":30,"tungsten":10},"build_ticks":16,"unlocked_by":""},
+    {"id":"volatiles_harvester","name":"Volatiles Harvester","slot_type":"orbital","allowed_planet_types":["gas_giant","icy"],"extracts_resource":"volatiles","base_output_per_tick":2,"energy_output":0,"energy_use":1,"upkeep":{},"build_cost":{"titanium":20},"build_ticks":12,"unlocked_by":""},
+    {"id":"solar_array","name":"Solar Array","slot_type":"orbital","allowed_planet_types":["rocky","icy","gas_giant","asteroid_belt"],"extracts_resource":"","base_output_per_tick":0,"energy_output":6,"energy_use":0,"upkeep":{},"build_cost":{"titanium":15},"build_ticks":10,"unlocked_by":""},
+    {"id":"fission_reactor","name":"Fission Reactor","slot_type":"planetary","allowed_planet_types":["rocky","icy"],"extracts_resource":"","base_output_per_tick":0,"energy_output":20,"energy_use":0,"upkeep":{"uranium":1},"build_cost":{"titanium":30,"tungsten":10},"build_ticks":18,"unlocked_by":""}
+  ]
+}
