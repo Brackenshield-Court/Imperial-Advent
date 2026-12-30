@@ -5,6 +5,7 @@ const RESOURCES_PATH: String = "res://content/resources.json"
 const BUILDINGS_PATH: String = "res://content/buildings.json"
 const RECIPES_PATH: String = "res://content/recipes.json"
 const GALAXY_PATH: String = "res://content/galaxy.json"
+const SHIP_CLASSES_PATH: String = "res://content/ship_classes.json"
 
 
 static func load_json_dict(path: String) -> Dictionary:
@@ -292,6 +293,95 @@ static func load_recipes(path: String = RECIPES_PATH) -> Dictionary:
 	return result
 
 
+
+
+static func load_ship_classes(path: String = SHIP_CLASSES_PATH) -> Dictionary:
+	var resources: Array[Dictionary] = load_all_resources()
+	if resources.is_empty():
+		return {}
+	var resource_ids: Dictionary = {}
+	for resource: Dictionary in resources:
+		resource_ids[str(resource["id"])] = true
+
+	var root: Dictionary = load_json_dict(path)
+	if root.is_empty():
+		return {}
+	if not root.has("ship_classes") or not (root["ship_classes"] is Array):
+		push_error("ContentLoader: '%s' must contain a 'ship_classes' array" % path)
+		return {}
+
+	var loaded: Dictionary = {}
+	for entry_var: Variant in (root["ship_classes"] as Array):
+		if not (entry_var is Dictionary):
+			push_error("ContentLoader: '%s' contains a non-object ship class entry" % path)
+			return {}
+		var entry: Dictionary = entry_var as Dictionary
+		var normalized: Dictionary = {}
+		for key: String in ["id", "name", "role", "unlocked_by"]:
+			if not entry.has(key) or not (entry[key] is String):
+				push_error("ContentLoader: '%s' ship class requires string key '%s'" % [path, key])
+				return {}
+			var value: String = entry[key]
+			if key != "unlocked_by" and value.is_empty():
+				push_error("ContentLoader: '%s' ship class has empty '%s'" % [path, key])
+				return {}
+			normalized[key] = value
+
+		var class_id: String = normalized["id"]
+		if loaded.has(class_id):
+			push_error("ContentLoader: '%s' has duplicate ship class id '%s'" % [path, class_id])
+			return {}
+		if not (str(normalized["role"]) in ["scout", "hauler", "outpost", "colony"]):
+			push_error("ContentLoader: '%s' ship class '%s' has invalid role" % [path, class_id])
+			return {}
+
+		for key: String in ["max_hull", "speed"]:
+			var stat: Variant = entry.get(key)
+			if not _is_number(stat):
+				push_error("ContentLoader: '%s' ship class '%s' requires positive number '%s'" % [path, class_id, key])
+				return {}
+			var number: float = float(stat)
+			if not is_finite(number) or number <= 0.0:
+				push_error("ContentLoader: '%s' ship class '%s' requires positive number '%s'" % [path, class_id, key])
+				return {}
+			normalized[key] = number
+
+		for key: String in ["cargo_capacity", "fuel_capacity", "fuel_burn_per_jump", "build_ticks"]:
+			var minimum: int = 0 if key == "cargo_capacity" else 1
+			var amount: Variant = entry.get(key)
+			if not _is_nonnegative_int(amount) or int(amount) < minimum:
+				push_error("ContentLoader: '%s' ship class '%s' requires integer '%s' >= %d" % [path, class_id, key, minimum])
+				return {}
+			normalized[key] = int(amount)
+
+		var cost_var: Variant = entry.get("build_cost")
+		if not (cost_var is Dictionary) or (cost_var as Dictionary).is_empty():
+			push_error("ContentLoader: '%s' ship class '%s' requires a non-empty build_cost object" % [path, class_id])
+			return {}
+		var costs: Dictionary = cost_var as Dictionary
+		for cost_key: Variant in costs:
+			if not (cost_key is String) or not resource_ids.has(cost_key):
+				push_error("ContentLoader: '%s' ship class '%s' has unknown build_cost resource '%s'" % [path, class_id, str(cost_key)])
+				return {}
+		var cost_keys: Array = costs.keys()
+		cost_keys.sort()
+		var normalized_costs: Dictionary = {}
+		for cost_key: Variant in cost_keys:
+			var amount: Variant = costs[cost_key]
+			if not _is_nonnegative_int(amount) or int(amount) < 1:
+				push_error("ContentLoader: '%s' ship class '%s' has invalid build_cost entry '%s'" % [path, class_id, str(cost_key)])
+				return {}
+			normalized_costs[str(cost_key)] = int(amount)
+		normalized["build_cost"] = normalized_costs
+		loaded[class_id] = normalized
+
+	var ids: Array = loaded.keys()
+	ids.sort()
+	var result: Dictionary = {}
+	for id_var: Variant in ids:
+		var id: String = id_var
+		result[id] = loaded[id]
+	return result
 
 
 static func _is_nonnegative_int(value: Variant) -> bool:

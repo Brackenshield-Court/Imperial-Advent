@@ -30,6 +30,7 @@ var galaxy_view: GalaxyView
 var system_view: SystemView
 var planet_view: PlanetView
 var planet_scroll: ScrollContainer
+var ship_classes_view: ShipClassesView
 var fleet_panel: FleetPanel
 var event_log_panel: EventLogPanel
 
@@ -45,7 +46,7 @@ var _view_buttons: Dictionary = {}
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	state = NewGameSetup.create_sandbox(DEFAULT_SANDBOX_SEED, DEFAULT_SYSTEM_COUNT)
+	state = NewGameSetup.create_default_game(DEFAULT_SANDBOX_SEED, DEFAULT_SYSTEM_COUNT)
 	engine = SimulationEngine.new(state)
 	selected_system_id = state.home_system_id
 	if state.systems.has(selected_system_id):
@@ -143,6 +144,9 @@ func _build_ui() -> void:
 	planet_view.economy_command_queued.connect(_refresh_ui)
 	planet_scroll.add_child(planet_view)
 
+	ship_classes_view = ShipClassesView.new()
+	view_stack.add_child(ship_classes_view)
+
 	var right_panel: PanelContainer = PanelContainer.new()
 	right_panel.custom_minimum_size = Vector2(300, 0)
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -237,6 +241,13 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	row2.add_child(planet_btn)
 	_view_buttons["planet"] = planet_btn
 
+	var ship_classes_btn: Button = Button.new()
+	ship_classes_btn.text = "Ship Classes"
+	ship_classes_btn.toggle_mode = true
+	ship_classes_btn.pressed.connect(show_ship_classes_view)
+	row2.add_child(ship_classes_btn)
+	_view_buttons["ship_classes"] = ship_classes_btn
+
 	_breadcrumb_label = Label.new()
 	_breadcrumb_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row2.add_child(_breadcrumb_label)
@@ -330,6 +341,11 @@ func step_single_tick() -> void:
 	_refresh_ui()
 
 
+func show_ship_classes_view() -> void:
+	active_view = "ship_classes"
+	_refresh_ui()
+
+
 func show_galaxy_view() -> void:
 	active_view = "galaxy"
 	_refresh_ui()
@@ -406,6 +422,7 @@ func _refresh_ui() -> void:
 	system_view.visible = (active_view == "system")
 	planet_view.visible = (active_view == "planet")
 	planet_scroll.visible = planet_view.visible
+	ship_classes_view.visible = (active_view == "ship_classes")
 
 	for view_key: Variant in _view_buttons.keys():
 		var btn: Button = _view_buttons[view_key] as Button
@@ -431,6 +448,8 @@ func _refresh_ui() -> void:
 			selected_planet_id,
 			is_planet_deposits_visible(planet_sys_id)
 		)
+	elif active_view == "ship_classes":
+		ship_classes_view.refresh(state)
 
 	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused)
 	event_log_panel.refresh(state)
@@ -444,4 +463,6 @@ func _update_breadcrumb() -> void:
 	if active_view == "planet" and state.planets.has(selected_planet_id):
 		var planet: Planet = state.planets[selected_planet_id]
 		parts.append(planet.name)
+	if active_view == "ship_classes":
+		parts = ["Ship Classes"]
 	_breadcrumb_label.text = "  |  " + " > ".join(parts)

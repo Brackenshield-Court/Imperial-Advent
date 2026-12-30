@@ -224,3 +224,29 @@ Items 1–6 are **design spec MVP defaults, flagged for project-owner review aft
 
 8. **Verification**
    - Per project-owner approval, Slice 6b is verified by automated headless tests. Manual playtesting is deferred to the post-Slice-8 review.
+
+## Decisions of 2026-12-30 (Slice 7 fixed ship classes)
+
+Items 1–4 are **design spec MVP defaults, flagged for project-owner review after Slice 8**. They are provisional implementation choices, not final balance decisions.
+
+1. **Fixed ship class definitions — MVP default, review after Slice 8**
+   - `content/ship_classes.json` defines `TEST-scout`, `TEST-hauler`, `TEST-outpost`, and `TEST-colony`, replacing the component designer until after the MVP. Their hull, speed, cargo, fuel, build cost, and build time are those in `docs/slices/07-fixed-ship-classes.md`.
+   - All four classes have an empty `unlocked_by` field. Costs use refined titanium, refined tungsten, and hull parts; the loader accepts any resource defined in `content/resources.json`.
+
+2. **Validation — MVP default, review after Slice 8**
+   - `ContentLoader.load_ship_classes()` validates every required field and rejects the entire file if any entry is invalid. Integral JSON numbers are normalized to integers.
+   - Ship build costs must be non-empty, with positive integer amounts. Cargo capacity may be zero; fuel capacity, fuel burn per jump, and build time must be positive.
+
+3. **Default game registration — MVP default, review after Slice 8**
+   - `NewGameSetup.create_default_game()` creates a sandbox with the four fixed classes. The starter ship uses `TEST-scout` and starts at that design's full hull (60).
+   - Registration assigns design IDs in sorted class ID order, appends after existing designs, and reuses already registered classes when called again.
+   - `create_sandbox()` and `create_hauling_prototype()` retain their legacy designs for compatibility. The old starter scout had 100 hull and speed 1.0; the fixed scout has 60 hull and speed 1.5.
+
+4. **Ship Classes view — MVP default, review after Slice 8**
+   - The main scene starts a default game and provides a read-only `Ship Classes` view listing every registered design in ascending design ID order.
+   - Legacy designs without a role display an unspecified role and no cost.
+
+5. **Backwards compatibility and fuel scope**
+   - Existing `ShipDesign` constructor arguments and default values remain unchanged. New fuel fields default to zero.
+   - `max_jumps()` returns the whole number of jumps available from a full tank, or zero when fuel burn is not positive. Actual fuel consumption, refuelling, and ship construction are deferred to Slice 7b.
+   - Supersedes: the main scene starting with `NewGameSetup.create_sandbox()`; it now uses `NewGameSetup.create_default_game()`.
