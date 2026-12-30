@@ -4,6 +4,7 @@ extends RefCounted
 var state: WorldState
 var _route_cache: Dictionary = {}
 var _active_fleet_ids: Dictionary = {}
+var _idle_fleet_ids: Dictionary = {}
 var _active_planet_ids: Dictionary = {}
 var _economy: EconomySystem = EconomySystem.new()
 var _owned_planet_ids: Dictionary = {}
@@ -17,6 +18,12 @@ func _init(p_state: WorldState) -> void:
 
 func set_state(p_state: WorldState) -> void:
 	state = p_state
+	if state != null:
+		state.sync_ship_ids()
+		var planet_ids: Array = state.planets.keys()
+		planet_ids.sort()
+		for key: Variant in planet_ids:
+			state.sync_planet_ship_construction_ids(state.planets[key] as Planet)
 	clear_route_cache()
 	_rebuild_active_fleets()
 	_rebuild_active_planets()
@@ -29,12 +36,15 @@ func clear_route_cache() -> void:
 
 func _rebuild_active_fleets() -> void:
 	_active_fleet_ids.clear()
+	_idle_fleet_ids.clear()
 	if state == null:
 		return
 	for fleet_key: Variant in state.fleets.keys():
 		var fleet: Fleet = state.fleets[fleet_key]
 		if fleet.in_transit:
 			_active_fleet_ids[fleet.id] = true
+		else:
+			_idle_fleet_ids[fleet.id] = true
 
 
 func _rebuild_active_planets() -> void:
@@ -45,7 +55,7 @@ func _rebuild_active_planets() -> void:
 	planet_ids.sort()
 	for key: Variant in planet_ids:
 		var planet: Planet = state.planets[key]
-		if not planet.buildings.is_empty() or not planet.construction_queue.is_empty():
+		if not planet.buildings.is_empty() or not planet.construction_queue.is_empty() or not planet.ship_queue.is_empty():
 			_active_planet_ids[planet.id] = true
 
 
@@ -136,6 +146,14 @@ func enqueue_set_building_recipe(
 	return cmd
 
 
+func enqueue_queue_ship(p_target_tick: int, p_planet_id: int, p_ship_class_id: String) -> Command:
+	var seq: int = state.next_sequence_number
+	state.next_sequence_number += 1
+	var cmd: Command = Command.queue_ship(p_target_tick, seq, p_planet_id, p_ship_class_id)
+	state.command_queue.append(cmd)
+	return cmd
+
+
 func enqueue_command(p_command: Command) -> void:
 	if p_command.sequence_number <= 0:
 		p_command.sequence_number = state.next_sequence_number
@@ -172,20 +190,28 @@ func step() -> Array[SimEvent]:
 			cmd_event = _economy.apply_queue_building(state, cmd, _active_planet_ids)
 		elif cmd.command_type == Command.TYPE_SET_BUILDING_RECIPE:
 			cmd_event = _economy.apply_set_building_recipe(state, cmd)
+		elif cmd.command_type == Command.TYPE_QUEUE_SHIP:
+			cmd_event = _economy.apply_queue_ship(state, cmd, _active_planet_ids)
 		elif HaulingSystem.is_hauling_command(cmd.command_type):
 			cmd_event = _hauling.apply_command(state, cmd, route_finder, _auto_hauler_fleet_ids)
 		else:
-			cmd_event = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids)
+			cmd_event = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids, _idle_fleet_ids)
 		tick_events.append(cmd_event)
 
 	# Phase 2: Movement resolution (visits only active moving fleets)
-	var movement_events: Array[SimEvent] = MovementSystem.step(state, _active_fleet_ids)
+	var movement_events: Array[SimEvent] = MovementSystem.step(state, _active_fleet_ids, _idle_fleet_ids)
 	for ev: SimEvent in movement_events:
 		tick_events.append(ev)
 
 	# Phase 3: Planetary economy (visits only active planet IDs)
-	var economy_events: Array[SimEvent] = _economy.step(state, _active_planet_ids)
+	var economy_events: Array[SimEvent] = _economy.step(
+		state, _active_planet_ids, _auto_hauler_fleet_ids, _idle_fleet_ids
+	)
 	for ev: SimEvent in economy_events:
+		tick_events.append(ev)
+
+	var refuel_events: Array[SimEvent] = _economy.step_refuelling(state, _idle_fleet_ids, true)
+	for ev: SimEvent in refuel_events:
 		tick_events.append(ev)
 
 	# Hauling: plan next-tick commands for automatic haulers only.

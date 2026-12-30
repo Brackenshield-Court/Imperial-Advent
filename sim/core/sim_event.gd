@@ -18,6 +18,9 @@ const TYPE_HAUL_ASSIGNED: String = "HaulAssigned"
 const TYPE_HAUL_LOADED: String = "HaulLoaded"
 const TYPE_HAUL_DELIVERED: String = "HaulDelivered"
 const TYPE_HAUL_SKIPPED: String = "HaulSkipped"
+const TYPE_SHIP_QUEUED: String = "ShipQueued"
+const TYPE_SHIP_COMPLETED: String = "ShipCompleted"
+const TYPE_SHIP_REFUELED: String = "ShipRefueled"
 
 var tick: int = 0
 var event_type: String = ""

@@ -10,6 +10,7 @@ const TYPE_SET_AUTO_HAUL: String = "SetAutoHaul"
 const TYPE_HAUL_ASSIGN: String = "HaulAssign"
 const TYPE_HAUL_LOAD: String = "HaulLoad"
 const TYPE_HAUL_UNLOAD: String = "HaulUnload"
+const TYPE_QUEUE_SHIP: String = "QueueShip"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -176,6 +177,18 @@ static func haul_unload(
 		"planet_id": p_planet_id,
 		"resource_id": p_resource_id,
 		"amount": p_amount,
+	})
+
+
+static func queue_ship(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_ship_class_id: String
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_QUEUE_SHIP, {
+		"planet_id": p_planet_id,
+		"ship_class_id": p_ship_class_id,
 	})
 
 

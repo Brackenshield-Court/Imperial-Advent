@@ -6,6 +6,7 @@ var name: String = ""
 var design_id: int = 0
 var current_hull: float = 100.0
 var veterancy_xp: int = 0
+var fuel: int = 0
 
 
 func _init(
@@ -29,4 +30,5 @@ func to_dict() -> Dictionary:
 		"design_id": design_id,
 		"current_hull": current_hull,
 		"veterancy_xp": veterancy_xp,
+		"fuel": fuel,
 	}

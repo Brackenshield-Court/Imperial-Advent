@@ -18,8 +18,18 @@ static func create_default_game(p_seed: int = 1, system_count: int = 30) -> Worl
 			var scout: ShipDesign = state.ship_designs[scout_id] as ShipDesign
 			starter.design_id = scout_id
 			starter.current_hull = scout.max_hull
+			starter.fuel = scout.fuel_capacity
 		elif previous != null:
 			state.ship_designs[previous.id] = previous
+	var planet_ids: Array = state.planets.keys()
+	planet_ids.sort()
+	for key: Variant in planet_ids:
+		var planet: Planet = state.planets[key] as Planet
+		if planet.owner_id == 1 and planet.system_id == state.home_system_id:
+			# Provisional starter fuel; review after Slice 8.
+			planet.stockpile["fuel"] = 40
+			break
+	state.sync_ship_ids()
 	return state
 
 

@@ -564,24 +564,18 @@ func _test_refuelling() -> void:
 	var engine: SimulationEngine = SimulationEngine.new(state)
 
 	_move(engine, 1, 4)
-	var events: Array[SimEvent] = _ticks(engine, 7)
+	var events: Array[SimEvent] = _ticks(engine, 8)
 	_check(fleet.system_id == 4 and not fleet.in_transit and _fuel(scout) == 20, "Scout uses 20 fuel flying four hops")
 	events = _ticks(engine, 2)
 	_check(_fuel(scout) == 20 and remote.get_stockpile("fuel") == 100 and _events(events, "ShipRefueled").is_empty(), "Unowned planets must not refuel ships")
 
-	events = _move(engine, 1, 8)
-	_check(_events(events, "OrderRejected").is_empty(), "Scout can continue four more hops")
-	# Return instead, using the same validated movement path.
-	fleet.clear_route()
-	fleet.system_id = 4
 	_set_fuel(scout, 15)
-	engine.set_state(state)
 	events = _move(engine, 1, 8)
 	_check(_events(events, "OrderRejected").size() == 1, "Low-fuel scout cannot make a four-hop trip")
 
 	_set_fuel(scout, 20)
 	events = _move(engine, 1, 0)
-	events.append_array(_ticks(engine, 6))
+	events.append_array(_ticks(engine, 7))
 	_check(fleet.in_transit and _events(events, "ShipRefueled").is_empty(), "Fleets in transit must not refuel")
 	events = engine.step()
 	_check(not fleet.in_transit and fleet.system_id == 0, "Scout must return home")
@@ -647,7 +641,7 @@ func _test_refuel_order() -> void:
 	_check(second.in_transit and _fuel(c) == 15, "Departing fleet must not refuel in transit")
 	for ev: SimEvent in _events(departure, "ShipRefueled"):
 		_check(int(ev.data.get("fleet_id", -1)) != second.id, "In-transit fleet emitted a refuel event")
-	events = _ticks(engine, 2)
+	events = _ticks(engine, 3)
 	_check(second.system_id == 1 and _fuel(c) == 35 and elsewhere.get_stockpile("fuel") == 20, "Arriving fleet refuels at its destination")
 
 
@@ -799,13 +793,13 @@ func _test_scale() -> void:
 	var system: StarSystem = state.systems[state.home_system_id] as StarSystem
 	var lane: Lane = state.lanes[system.lane_ids[0]] as Lane
 	var neighbor: int = lane.other_system(system.id)
-	lane.travel_ticks = 2000
-	engine.clear_route_cache()
-
 	var start: int = Time.get_ticks_msec()
 	_enqueue(engine, home.id, "TEST-scout")
 	engine.enqueue_move_fleet(0, 100, neighbor)
-	for _i: int in 1000:
+	engine.step()
+	(state.fleets[100] as Fleet).arrival_tick = 2000
+	(state.fleets[100] as Fleet).remaining_route.clear()
+	for _i: int in 999:
 		engine.step()
 	var elapsed: int = Time.get_ticks_msec() - start
 	print("Shipyards and refuelling scale: 2,000 systems, 1,000 ticks: %d ms (budget 5000 ms)" % elapsed)

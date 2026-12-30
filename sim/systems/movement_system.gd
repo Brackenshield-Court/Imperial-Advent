@@ -17,7 +17,8 @@ static func apply_command(
 	state: WorldState,
 	cmd: Command,
 	route_finder: Callable = Callable(),
-	active_fleet_ids: Dictionary = {}
+	active_fleet_ids: Dictionary = {},
+	idle_fleet_ids: Dictionary = {}
 ) -> SimEvent:
 	if cmd.command_type != Command.TYPE_MOVE_FLEET:
 		return SimEvent.new(
@@ -115,6 +116,10 @@ static func apply_command(
 				}
 			)
 
+		var fuel_error: SimEvent = _check_fuel(state, fleet, reroute.size(), destination_system_id)
+		if fuel_error != null:
+			return fuel_error
+
 		fleet.final_destination_system_id = destination_system_id
 		fleet.remaining_route = Pathfinder.copy_route(reroute)
 		return SimEvent.new(
@@ -151,15 +156,16 @@ static func apply_command(
 			}
 		)
 
+	var fuel_error: SimEvent = _check_fuel(state, fleet, route.size(), destination_system_id)
+	if fuel_error != null:
+		return fuel_error
+
 	var route_copy: Array[Dictionary] = Pathfinder.copy_route(route)
-	var first_hop: Dictionary = route_copy.pop_front()
-	fleet.in_transit = true
-	fleet.destination_system_id = int(first_hop["to_system_id"])
-	fleet.lane_id = int(first_hop["lane_id"])
-	fleet.arrival_tick = state.tick + int(first_hop["travel_ticks"])
+	_start_next_hop(state, fleet, route_copy)
 	fleet.final_destination_system_id = destination_system_id
 	fleet.remaining_route = route_copy
 	active_fleet_ids[fleet.id] = true
+	idle_fleet_ids.erase(fleet.id)
 
 	return SimEvent.new(
 		state.tick,
@@ -174,7 +180,11 @@ static func apply_command(
 	)
 
 
-static func step(state: WorldState, active_fleet_ids: Dictionary = {}) -> Array[SimEvent]:
+static func step(
+	state: WorldState,
+	active_fleet_ids: Dictionary = {},
+	idle_fleet_ids: Dictionary = {}
+) -> Array[SimEvent]:
 	var events: Array[SimEvent] = []
 	var fleet_keys: Array = active_fleet_ids.keys()
 	fleet_keys.sort()
@@ -187,6 +197,7 @@ static func step(state: WorldState, active_fleet_ids: Dictionary = {}) -> Array[
 		var fleet: Fleet = state.fleets[fleet_id]
 		if not fleet.in_transit:
 			active_fleet_ids.erase(fleet_id)
+			idle_fleet_ids[fleet_id] = true
 			continue
 		if fleet.arrival_tick == state.tick:
 			var from_system_id: int = fleet.system_id
@@ -194,6 +205,7 @@ static func step(state: WorldState, active_fleet_ids: Dictionary = {}) -> Array[
 			if fleet.remaining_route.is_empty():
 				fleet.clear_route()
 				active_fleet_ids.erase(fleet_id)
+				idle_fleet_ids[fleet_id] = true
 				events.append(
 					SimEvent.new(
 						state.tick,
@@ -206,10 +218,7 @@ static func step(state: WorldState, active_fleet_ids: Dictionary = {}) -> Array[
 					)
 				)
 			else:
-				var next_hop: Dictionary = fleet.remaining_route.pop_front()
-				fleet.destination_system_id = int(next_hop["to_system_id"])
-				fleet.lane_id = int(next_hop["lane_id"])
-				fleet.arrival_tick = state.tick + int(next_hop["travel_ticks"])
+				_start_next_hop(state, fleet, fleet.remaining_route)
 				events.append(
 					SimEvent.new(
 						state.tick,
@@ -225,3 +234,74 @@ static func step(state: WorldState, active_fleet_ids: Dictionary = {}) -> Array[
 				)
 
 	return events
+
+
+static func _start_next_hop(state: WorldState, fleet: Fleet, route: Array[Dictionary]) -> void:
+	var hop: Dictionary = route.pop_front()
+	fleet.in_transit = true
+	fleet.destination_system_id = int(hop["to_system_id"])
+	fleet.lane_id = int(hop["lane_id"])
+	fleet.arrival_tick = state.tick + int(hop["travel_ticks"])
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if not state.ship_designs.has(ship.design_id):
+			continue
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		if design.fuel_burn_per_jump > 0:
+			ship.fuel = maxi(0, ship.fuel - design.fuel_burn_per_jump)
+
+
+static func _check_fuel(state: WorldState, fleet: Fleet, hops: int, destination_system_id: int) -> SimEvent:
+	var limiting: Ship = null
+	var limiting_required: int = 0
+	var limiting_range: int = 0
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if not state.ship_designs.has(ship.design_id):
+			continue
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		if design.fuel_burn_per_jump <= 0:
+			continue
+		var required: int = hops * design.fuel_burn_per_jump
+		if ship.fuel < required:
+			var available_range: int = maxi(0, ship.fuel) / design.fuel_burn_per_jump
+			if limiting == null or available_range < limiting_range:
+				limiting = ship
+				limiting_required = required
+				limiting_range = available_range
+	if limiting == null:
+		return null
+	return SimEvent.new(state.tick, SimEvent.TYPE_ORDER_REJECTED, {
+		"reason": "Insufficient fuel: %s has %d fuel, needs %d for %d jumps" % [
+			limiting.name, limiting.fuel, limiting_required, hops
+		],
+		"command_type": Command.TYPE_MOVE_FLEET,
+		"fleet_id": fleet.id,
+		"ship_id": limiting.id,
+		"fuel": limiting.fuel,
+		"required_fuel": limiting_required,
+		"hops": hops,
+		"destination_system_id": destination_system_id,
+	})
+
+
+static func fleet_max_jumps(state: WorldState, fleet: Fleet) -> int:
+	var result: int = -1
+	if state == null or fleet == null:
+		return result
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if not state.ship_designs.has(ship.design_id):
+			continue
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		if design.fuel_burn_per_jump <= 0:
+			continue
+		var jumps: int = int(maxi(0, ship.fuel) / design.fuel_burn_per_jump)
+		result = jumps if result == -1 else mini(result, jumps)
+	return result
