@@ -3,6 +3,8 @@ extends RefCounted
 
 const TYPE_MOVE_FLEET: String = "MoveFleet"
 const TYPE_PLACE_BUILDING: String = "PlaceBuilding"
+const TYPE_QUEUE_BUILDING: String = "QueueBuilding"
+const TYPE_SET_BUILDING_RECIPE: String = "SetBuildingRecipe"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -52,6 +54,42 @@ static func place_building(
 		{
 			"planet_id": p_planet_id,
 			"building_id": p_building_id,
+		}
+	)
+
+
+static func queue_building(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_building_id: String
+) -> Command:
+	return Command.new(
+		p_target_tick,
+		p_sequence_number,
+		TYPE_QUEUE_BUILDING,
+		{
+			"planet_id": p_planet_id,
+			"building_id": p_building_id,
+		}
+	)
+
+
+static func set_building_recipe(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_building_instance_id: int,
+	p_recipe_id: String
+) -> Command:
+	return Command.new(
+		p_target_tick,
+		p_sequence_number,
+		TYPE_SET_BUILDING_RECIPE,
+		{
+			"planet_id": p_planet_id,
+			"building_instance_id": p_building_instance_id,
+			"recipe_id": p_recipe_id,
 		}
 	)
 

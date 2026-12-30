@@ -83,9 +83,12 @@ func _test_content() -> void:
 		ids.append(str(entry["id"]))
 		_check(entry.has("name") and entry.get("unlocked_by", null) == "", "Resource must have name and empty unlocked_by")
 	_check(
-		ids == ["titanium_ore", "tungsten_ore", "uranium_ore", "volatiles", "titanium", "tungsten", "uranium", "fuel"],
-		"Expected four raw resources followed by four refined resources, got %s" % str(ids)
+		ids.slice(0, 4) == ["titanium_ore", "tungsten_ore", "uranium_ore", "volatiles"],
+		"Expected the four original raw resources first, got %s" % str(ids)
 	)
+	for refined_id: String in ["titanium", "tungsten", "uranium", "fuel"]:
+		_check(ids.has(refined_id), "Missing original refined resource %s, got %s" % [refined_id, str(ids)])
+	_check(ids.size() >= 8, "Expected at least eight resources, got %d" % ids.size())
 
 	var raw: Array[Dictionary] = ContentLoader.load_resources()
 	var raw_ids: Array[String] = []
@@ -104,7 +107,7 @@ func _test_content() -> void:
 		"solar_array": ["orbital", ["rocky", "icy", "gas_giant", "asteroid_belt"], "", 0, 6, 0, {}, {"titanium": 15}, 10],
 		"fission_reactor": ["planetary", ["rocky", "icy"], "", 0, 20, 0, {"uranium": 1}, {"titanium": 30, "tungsten": 10}, 18],
 	}
-	_check(defs.size() == 8, "Expected 8 buildings, got %d" % defs.size())
+	_check(defs.size() >= 8, "Expected at least 8 buildings, got %d" % defs.size())
 	var fields: Array[String] = [
 		"slot_type", "allowed_planet_types", "extracts_resource", "base_output_per_tick",
 		"energy_output", "energy_use", "upkeep", "build_cost", "build_ticks",

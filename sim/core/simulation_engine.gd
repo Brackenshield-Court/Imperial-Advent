@@ -41,7 +41,7 @@ func _rebuild_active_planets() -> void:
 	planet_ids.sort()
 	for key: Variant in planet_ids:
 		var planet: Planet = state.planets[key]
-		if not planet.buildings.is_empty():
+		if not planet.buildings.is_empty() or not planet.construction_queue.is_empty():
 			_active_planet_ids[planet.id] = true
 
 
@@ -72,6 +72,29 @@ func enqueue_place_building(p_target_tick: int, p_planet_id: int, p_building_id:
 	var seq: int = state.next_sequence_number
 	state.next_sequence_number += 1
 	var cmd: Command = Command.place_building(p_target_tick, seq, p_planet_id, p_building_id)
+	state.command_queue.append(cmd)
+	return cmd
+
+
+func enqueue_queue_building(p_target_tick: int, p_planet_id: int, p_building_id: String) -> Command:
+	var seq: int = state.next_sequence_number
+	state.next_sequence_number += 1
+	var cmd: Command = Command.queue_building(p_target_tick, seq, p_planet_id, p_building_id)
+	state.command_queue.append(cmd)
+	return cmd
+
+
+func enqueue_set_building_recipe(
+	p_target_tick: int,
+	p_planet_id: int,
+	p_building_instance_id: int,
+	p_recipe_id: String
+) -> Command:
+	var seq: int = state.next_sequence_number
+	state.next_sequence_number += 1
+	var cmd: Command = Command.set_building_recipe(
+		p_target_tick, seq, p_planet_id, p_building_instance_id, p_recipe_id
+	)
 	state.command_queue.append(cmd)
 	return cmd
 
@@ -108,6 +131,10 @@ func step() -> Array[SimEvent]:
 		var cmd_event: SimEvent
 		if cmd.command_type == Command.TYPE_PLACE_BUILDING:
 			cmd_event = _economy.apply_place_building(state, cmd, _active_planet_ids)
+		elif cmd.command_type == Command.TYPE_QUEUE_BUILDING:
+			cmd_event = _economy.apply_queue_building(state, cmd, _active_planet_ids)
+		elif cmd.command_type == Command.TYPE_SET_BUILDING_RECIPE:
+			cmd_event = _economy.apply_set_building_recipe(state, cmd)
 		else:
 			cmd_event = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids)
 		tick_events.append(cmd_event)

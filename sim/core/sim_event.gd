@@ -9,6 +9,9 @@ const TYPE_ORDER_REJECTED: String = "OrderRejected"
 const TYPE_BUILDING_PLACED: String = "BuildingPlaced"
 const TYPE_BUILDING_STALLED: String = "BuildingStalled"
 const TYPE_BUILDING_RESUMED: String = "BuildingResumed"
+const TYPE_CONSTRUCTION_QUEUED: String = "ConstructionQueued"
+const TYPE_CONSTRUCTION_COMPLETED: String = "ConstructionCompleted"
+const TYPE_RECIPE_CHANGED: String = "RecipeChanged"
 
 var tick: int = 0
 var event_type: String = ""
