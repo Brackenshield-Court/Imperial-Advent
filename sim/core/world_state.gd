@@ -18,12 +18,35 @@ var command_queue: Array[Command] = []
 var next_sequence_number: int = 1
 var next_building_id: int = 1
 var next_construction_id: int = 1
+var next_ship_id: int = 1
+var next_fleet_id: int = 1
+var next_ship_construction_id: int = 1
 var event_log: Array[SimEvent] = []
 
 
 func _init(p_seed: int = 1) -> void:
 	seed = p_seed
 	rng.seed = p_seed
+
+
+func sync_ship_ids() -> void:
+	for key: Variant in ships:
+		next_ship_id = maxi(next_ship_id, int(key) + 1)
+		var ship: Ship = ships[key] as Ship
+		if ship != null:
+			next_ship_id = maxi(next_ship_id, ship.id + 1)
+	for key: Variant in fleets:
+		next_fleet_id = maxi(next_fleet_id, int(key) + 1)
+		var fleet: Fleet = fleets[key] as Fleet
+		if fleet != null:
+			next_fleet_id = maxi(next_fleet_id, fleet.id + 1)
+			for ship_id: int in fleet.ship_ids:
+				next_ship_id = maxi(next_ship_id, ship_id + 1)
+
+
+func sync_planet_ship_construction_ids(planet: Planet) -> void:
+	for item: ShipConstructionItem in planet.ship_queue:
+		next_ship_construction_id = maxi(next_ship_construction_id, item.id + 1)
 
 
 func _serialize_registry(registry: Dictionary) -> Dictionary:
@@ -61,5 +84,8 @@ func to_dict() -> Dictionary:
 		"next_sequence_number": next_sequence_number,
 		"next_building_id": next_building_id,
 		"next_construction_id": next_construction_id,
+		"next_ship_id": next_ship_id,
+		"next_fleet_id": next_fleet_id,
+		"next_ship_construction_id": next_ship_construction_id,
 		"event_log": serialized_events,
 	}

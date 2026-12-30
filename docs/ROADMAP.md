@@ -97,7 +97,7 @@ Done when the haulers move goods automatically between the two planets and the r
 
 Done when the player can see the cost and range of each test class.
 
-### Slice 7b: Shipyards and refuelling
+### Slice 7b: Shipyards and refuelling (done)
 
 - A shipyard builds ships, paying from the planet's stockpile. New ships get names and join a fleet.
 - Ships carry fuel. `MoveFleet` checks the route's fuel cost against the fleet's weakest ship and rejects orders it cannot finish.
@@ -173,6 +173,7 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Recipes:** Slice 6 adds five provisional recipes and hull parts as a design spec MVP default. Pending project-owner review after Slice 8; final recipes and quantities remain undecided.
 - **Automatic hauling:** Slice 6b uses provisional hauling, reservation, and prototype defaults. Pending project-owner review and manual playtesting after Slice 8.
 - **Fixed ship classes:** Slice 7 defines four provisional test ship classes and their costs, cargo, and fuel statistics. Pending project-owner review after Slice 8.
+- **Shipyards and refuelling:** Slice 7b uses a provisional Orbital Shipyard, starter fuel, and refuelling rate. Pending project-owner review after Slice 8.
 - **Depletion:** deferred. Undecided whether deposits run out or decline.
 - **Armour:** whether to leave armour out until combat exists or give it another use.
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.

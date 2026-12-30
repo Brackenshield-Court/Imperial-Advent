@@ -11,14 +11,19 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
    - `QueueBuilding` performs the same placement checks, deducts the building's cost atomically from the local stockpile, appends a `ConstructionItem`, registers the planet as active, and emits `ConstructionQueued`. Queued items reserve their slots immediately.
    - `SetBuildingRecipe` changes a building to a compatible recipe, resets its current production cycle, and emits `RecipeChanged`. Invalid requests emit `OrderRejected`.
 
+   - `QueueShip` validates ownership, a completed shipyard, a known ship class, and local stock. It pays the full cost, appends to the planet's ship queue, and emits `ShipQueued`. Invalid orders emit `OrderRejected`.
+   - `MoveFleet` rejects routes that any fuel-using ship cannot finish. A reroute checks only the new hops after the current jump.
+
 2. **Movement Phase (`MovementSystem.step`)**
    - Iterates only active moving fleet IDs (tracked on `SimulationEngine`, rebuilt from `Fleet.in_transit` when state is set) in ascending integer ID order.
    - When `arrival_tick == state.tick`, moves the fleet to `destination_system_id`:
      - If `remaining_route` is empty, clears route state, removes the fleet from active tracking, and emits `FleetArrived`.
      - Otherwise pops the next hop immediately on the same tick, updates `destination_system_id`, `lane_id`, and `arrival_tick`, and emits a separate `FleetPassedThrough` event (without emitting arrival or departure events).
 
+   - Every hop departure deducts each ship's fuel burn per jump. Ships whose design burns no fuel are unchanged.
+
 3. **Economy Phase (`EconomySystem.step`)**
-   - Iterates only `_active_planet_ids` (planets with at least one building or construction queue item, rebuilt in `set_state()`) in ascending integer ID order.
+   - Iterates only `_active_planet_ids` (planets with at least one building, construction queue item, or ship queue item, rebuilt in `set_state()`) in ascending integer ID order.
    - Advances the front construction item by one tick. On completion, creates the building with its default recipe and emits `ConstructionCompleted`.
    - At the end of each 24 elapsed ticks, deducts daily upkeep atomically from the planet stockpile. Buildings stalled for missing upkeep retry each tick.
    - Recomputes instantaneous local energy. If demand exceeds production, all energy-consuming buildings stall.
@@ -29,6 +34,9 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
    - `SetStockTarget` sets an owned planet's target and priority for a resource. `SetAutoHaul` enables or disables automatic hauling and updates the fleet index.
    - `HaulAssign` revalidates capacity, routes, surplus, demand, and reservations before assigning a job.
    - `HaulLoad` transfers goods from the source planet to fleet cargo. `HaulUnload` transfers cargo to the destination and completes the job. Invalid hauling commands emit `OrderRejected` without changing goods.
+
+   - After energy balance, an owned planet with an active, powered shipyard advances the first item in its ship queue. A brownout or stalled shipyard pauses it. Completion spawns a fully fuelled ship in a new fleet and emits `ShipCompleted`; new haulers are registered as automatic haulers.
+   - **Refuelling (`EconomySystem.step_refuelling`):** visits only idle fleets tracked in `SimulationEngine._idle_fleet_ids`, in ascending order. Each ship takes up to 20 fuel per tick from local owned planets, in ascending planet ID order, and emits `ShipRefueled`.
 
 4. **Hauling Phase (`HaulingSystem.step`)**
    - Iterates only `_auto_hauler_fleet_ids` in ascending ID order and considers only `_owned_planet_ids`. Both indexes are rebuilt in `set_state()`.

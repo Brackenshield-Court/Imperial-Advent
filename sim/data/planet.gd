@@ -21,6 +21,7 @@ var stock_targets: Dictionary = {}
 var stock_priorities: Dictionary = {}
 var buildings: Array[BuildingInstance] = []
 var construction_queue: Array[ConstructionItem] = []
+var ship_queue: Array[ShipConstructionItem] = []
 var energy_produced: int = 0
 var energy_consumed: int = 0
 
@@ -115,6 +116,10 @@ func to_dict() -> Dictionary:
 	for item: ConstructionItem in construction_queue:
 		serialized_construction.append(item.to_dict())
 
+	var serialized_ships: Array[Dictionary] = []
+	for ship_item: ShipConstructionItem in ship_queue:
+		serialized_ships.append(ship_item.to_dict())
+
 	var sorted_targets: Dictionary = {}
 	var target_keys: Array = stock_targets.keys()
 	target_keys.sort()
@@ -143,6 +148,7 @@ func to_dict() -> Dictionary:
 		"stock_priorities": sorted_priorities,
 		"buildings": serialized_buildings,
 		"construction_queue": serialized_construction,
+		"ship_queue": serialized_ships,
 		"energy_produced": energy_produced,
 		"energy_consumed": energy_consumed,
 		"custom_planetary_slots": custom_planetary_slots,

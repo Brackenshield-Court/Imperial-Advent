@@ -3,6 +3,7 @@ extends RefCounted
 ## Planetary construction, upkeep, instantaneous energy balance, extraction, and production.
 
 const UPKEEP_INTERVAL_TICKS: int = 24
+const REFUEL_PER_TICK: int = 20
 const REASON_MISSING_UPKEEP: String = "missing_upkeep"
 const REASON_INSUFFICIENT_ENERGY: String = "insufficient_energy"
 const REASON_MISSING_INPUTS: String = "missing_inputs"
@@ -11,6 +12,8 @@ var _building_defs: Dictionary = {}
 var _loaded: bool = false
 var _recipe_defs: Dictionary = {}
 var _recipes_loaded: bool = false
+var _ship_class_defs: Dictionary = {}
+var _ship_classes_loaded: bool = false
 
 
 func get_building_defs() -> Dictionary:
@@ -292,7 +295,12 @@ static func update_energy(planet: Planet, defs: Dictionary) -> void:
 	planet.energy_consumed = consumed
 
 
-func step(state: WorldState, active_planet_ids: Dictionary) -> Array[SimEvent]:
+func step(
+	state: WorldState,
+	active_planet_ids: Dictionary,
+	auto_hauler_fleet_ids: Dictionary = {},
+	idle_fleet_ids: Dictionary = {}
+) -> Array[SimEvent]:
 	var events: Array[SimEvent] = []
 	if active_planet_ids.is_empty():
 		return events
@@ -382,6 +390,207 @@ func step(state: WorldState, active_planet_ids: Dictionary) -> Array[SimEvent]:
 				planet.add_stockpile(extracts, extraction_rate(planet, def))
 			elif not building.recipe_id.is_empty():
 				_step_production(state, planet, building, events)
+		# 5. Ship construction uses the updated energy and building states.
+		if not planet.ship_queue.is_empty():
+			_step_shipyard(state, planet, events, auto_hauler_fleet_ids, idle_fleet_ids)
+	return events
+
+
+func get_ship_class_defs() -> Dictionary:
+	if not _ship_classes_loaded:
+		_ship_class_defs = ContentLoader.load_ship_classes()
+		_ship_classes_loaded = true
+	return _ship_class_defs
+
+
+func apply_queue_ship(state: WorldState, cmd: Command, active_planet_ids: Dictionary) -> SimEvent:
+	var planet: Planet = _owned_planet(state, cmd)
+	if planet == null:
+		return _rejected(state, cmd, _planet_error(state, cmd))
+	var has_shipyard: bool = false
+	for building: BuildingInstance in planet.buildings:
+		if building.building_id == "shipyard":
+			has_shipyard = true
+			break
+	if not has_shipyard:
+		return _rejected(state, cmd, "Planet %d has no shipyard" % planet.id)
+	var class_var: Variant = cmd.payload.get("ship_class_id", "")
+	if not (class_var is String):
+		return _rejected(state, cmd, "Missing or invalid ship class id")
+	var class_id: String = class_var
+	var classes: Dictionary = get_ship_class_defs()
+	if not classes.has(class_id):
+		return _rejected(state, cmd, "Unknown ship class: %s" % class_id)
+	if not state.systems.has(planet.system_id):
+		return _rejected(state, cmd, "Planet %d system not found" % planet.id)
+
+	var def: Dictionary = classes[class_id] as Dictionary
+	var costs: Dictionary = def["build_cost"] as Dictionary
+	var cost_keys: Array = costs.keys()
+	cost_keys.sort()
+	for key: Variant in cost_keys:
+		var required: int = int(costs[key])
+		if planet.get_stockpile(str(key)) < required:
+			return _rejected(
+				state, cmd,
+				"Planet %d needs %d %s to build %s" % [planet.id, required, str(key), class_id]
+			)
+	for key: Variant in cost_keys:
+		planet.consume_stockpile(str(key), int(costs[key]))
+
+	var active_ids: Array = active_planet_ids.keys()
+	active_ids.sort()
+	for key: Variant in active_ids:
+		if state.planets.has(key):
+			state.sync_planet_ship_construction_ids(state.planets[key] as Planet)
+	state.sync_planet_ship_construction_ids(planet)
+
+	var item: ShipConstructionItem = ShipConstructionItem.new(
+		state.next_ship_construction_id, class_id, int(def["build_ticks"])
+	)
+	state.next_ship_construction_id += 1
+	planet.ship_queue.append(item)
+	active_planet_ids[planet.id] = true
+	return SimEvent.new(state.tick, SimEvent.TYPE_SHIP_QUEUED, {
+		"planet_id": planet.id,
+		"construction_id": item.id,
+		"ship_class_id": class_id,
+		"total_ticks": item.total_ticks,
+	})
+
+
+func _step_shipyard(
+	state: WorldState,
+	planet: Planet,
+	events: Array[SimEvent],
+	auto_hauler_fleet_ids: Dictionary,
+	idle_fleet_ids: Dictionary
+) -> void:
+	if planet.owner_id != 1 or planet.energy_produced < planet.energy_consumed:
+		return
+	var available: bool = false
+	for building: BuildingInstance in planet.buildings:
+		if building.building_id == "shipyard" and building.active and building.stalled_reason.is_empty():
+			available = true
+			break
+	if not available:
+		return
+
+	var item: ShipConstructionItem = planet.ship_queue[0]
+	item.ticks_remaining -= 1
+	if item.ticks_remaining > 0:
+		return
+	var design: ShipDesign = null
+	var design_ids: Array = state.ship_designs.keys()
+	design_ids.sort()
+	var next_design_id: int = 1
+	for key: Variant in design_ids:
+		next_design_id = maxi(next_design_id, int(key) + 1)
+		var candidate: ShipDesign = state.ship_designs[key] as ShipDesign
+		next_design_id = maxi(next_design_id, candidate.id + 1)
+		if candidate.class_id == item.ship_class_id:
+			design = candidate
+			break
+	if design == null:
+		var classes: Dictionary = get_ship_class_defs()
+		if not classes.has(item.ship_class_id):
+			item.ticks_remaining = 1
+			push_error("EconomySystem: unknown ship class '%s'" % item.ship_class_id)
+			return
+		design = ShipDesign.from_class_def(next_design_id, classes[item.ship_class_id] as Dictionary)
+		state.ship_designs[design.id] = design
+	planet.ship_queue.pop_front()
+
+	state.sync_ship_ids()
+	var ship_id: int = state.next_ship_id
+	var fleet_id: int = state.next_fleet_id
+	state.next_ship_id += 1
+	state.next_fleet_id += 1
+
+	var ship: Ship = Ship.new(ship_id, "%s #%d" % [item.ship_class_id, ship_id], design.id, design.max_hull)
+	ship.fuel = design.fuel_capacity
+	state.ships[ship_id] = ship
+	var ship_ids: Array[int] = [ship_id]
+	var fleet: Fleet = Fleet.new(fleet_id, "Fleet #%d" % fleet_id, planet.system_id, ship_ids)
+	fleet.auto_haul = design.role == "hauler"
+	state.fleets[fleet_id] = fleet
+	if fleet.auto_haul:
+		auto_hauler_fleet_ids[fleet_id] = true
+	idle_fleet_ids[fleet_id] = true
+
+	events.append(SimEvent.new(state.tick, SimEvent.TYPE_SHIP_COMPLETED, {
+		"planet_id": planet.id,
+		"system_id": planet.system_id,
+		"construction_id": item.id,
+		"ship_class_id": item.ship_class_id,
+		"ship_id": ship_id,
+		"fleet_id": fleet_id,
+		"ship_name": ship.name,
+		"fuel": ship.fuel,
+		"auto_haul": fleet.auto_haul,
+	}))
+
+
+func step_refuelling(
+	state: WorldState,
+	idle_fleet_ids: Dictionary = {},
+	tracked_only: bool = false
+) -> Array[SimEvent]:
+	var events: Array[SimEvent] = []
+	var fleet_ids: Array = idle_fleet_ids.keys() if tracked_only else state.fleets.keys()
+	if fleet_ids.is_empty():
+		return events
+	fleet_ids.sort()
+	for key: Variant in fleet_ids:
+		var fleet_id: int = int(key)
+		if not state.fleets.has(fleet_id):
+			continue
+		var fleet: Fleet = state.fleets[fleet_id] as Fleet
+		if fleet.in_transit or fleet.ship_ids.is_empty():
+			continue
+		var planets: Array[Planet] = []
+		var planets_loaded: bool = false
+		for ship_id: int in fleet.ship_ids:
+			if not state.ships.has(ship_id):
+				continue
+			var ship: Ship = state.ships[ship_id] as Ship
+			if not state.ship_designs.has(ship.design_id):
+				continue
+			var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+			var remaining: int = mini(design.fuel_capacity - ship.fuel, REFUEL_PER_TICK)
+			if remaining <= 0:
+				continue
+			if not planets_loaded:
+				planets_loaded = true
+				if state.systems.has(fleet.system_id):
+					var system: StarSystem = state.systems[fleet.system_id] as StarSystem
+					var planet_ids: Array[int] = system.planet_ids.duplicate()
+					planet_ids.sort()
+					for planet_id: int in planet_ids:
+						if state.planets.has(planet_id):
+							var candidate: Planet = state.planets[planet_id] as Planet
+							if candidate.owner_id == 1 and candidate.system_id == fleet.system_id:
+								planets.append(candidate)
+			for planet: Planet in planets:
+				var available: int = planet.get_stockpile("fuel")
+				if available <= 0:
+					continue
+				var amount: int = mini(remaining, available)
+				planet.consume_stockpile("fuel", amount)
+				ship.fuel += amount
+				remaining -= amount
+				events.append(SimEvent.new(state.tick, SimEvent.TYPE_SHIP_REFUELED, {
+					"planet_id": planet.id,
+					"system_id": fleet.system_id,
+					"fleet_id": fleet.id,
+					"ship_id": ship.id,
+					"ship_name": ship.name,
+					"amount": amount,
+					"fuel": ship.fuel,
+					"fuel_capacity": design.fuel_capacity,
+				}))
+				if remaining <= 0:
+					break
 	return events
 
 
