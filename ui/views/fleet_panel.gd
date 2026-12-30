@@ -23,6 +23,7 @@ var _dest_system_ids: Array[int] = []
 var _selected_dest_id: int = -1
 var _cached_state: WorldState = null
 var _cached_engine: SimulationEngine = null
+var _reveal_all: bool = true
 
 
 func _init() -> void:
@@ -93,9 +94,11 @@ func refresh(
 	engine: SimulationEngine,
 	visible_system_ids: Array[int],
 	selected_fleet_id: int,
-	paused: bool
+	paused: bool,
+	reveal_all: bool = true
 ) -> void:
 	_cached_state = state
+	_reveal_all = reveal_all
 	_cached_engine = engine
 	_selected_fleet_id = selected_fleet_id
 
@@ -206,7 +209,7 @@ func _refresh_selected_fleet(
 		var sys: StarSystem = state.systems[sys_id]
 		var idx: int = _dest_system_ids.size()
 		_dest_system_ids.append(sys_id)
-		_dest_selector.add_item("[%d] %s" % [sys.id, sys.name], sys_id)
+		_dest_selector.add_item("[%d] %s" % [sys.id, _system_name(state, sys_id)], sys_id)
 		if sys_id == prev_dest:
 			matched_idx = idx
 
@@ -283,7 +286,10 @@ func _refresh_hauling(state: WorldState, fleet: Fleet) -> void:
 
 func _planet_name(state: WorldState, planet_id: int) -> String:
 	if state.planets.has(planet_id):
-		return (state.planets[planet_id] as Planet).name
+		var planet: Planet = state.planets[planet_id] as Planet
+		if not _reveal_all and not state.system_knowledge.is_empty() and state.get_system_knowledge(planet.system_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			return "Unknown system"
+		return planet.name
 	return "Planet %d" % planet_id
 
 
@@ -365,6 +371,8 @@ func show_queued_hint(target_tick: int) -> void:
 
 func _system_name(state: WorldState, sys_id: int) -> String:
 	if state.systems.has(sys_id):
+		if not _reveal_all and not state.system_knowledge.is_empty() and state.get_system_knowledge(sys_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			return "Unknown system"
 		return (state.systems[sys_id] as StarSystem).name
 	return "System %d" % sys_id
 

@@ -467,7 +467,7 @@ func _refresh_ui() -> void:
 	elif active_view == "ship_classes":
 		ship_classes_view.refresh(state)
 
-	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused)
+	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused, debug_reveal_all)
 	event_log_panel.refresh(state, debug_reveal_all)
 
 

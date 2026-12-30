@@ -24,6 +24,7 @@ func _process(_delta: float) -> bool:
 		return false
 	_test_fuel_preview(_main)
 	_test_fog(_main)
+	_test_route_preview_fog(_main)
 	root.remove_child(_main)
 	_main.free()
 	_main = null
@@ -520,3 +521,100 @@ func _test_fuel_preview(main: Control) -> void:
 	main.set("selected_system_id", fresh.home_system_id)
 	main.set("selected_planet_id", (fresh.systems[fresh.home_system_id] as StarSystem).planet_ids[0])
 	main.call("show_galaxy_view")
+
+
+func _test_route_preview_fog(main: Control) -> void:
+	var previous_state: Variant = main.get("state")
+	var previous_engine: Variant = main.get("engine")
+	var previous_fleet: int = int(main.get("selected_fleet_id"))
+	var panel: Control = main.get("fleet_panel") as Control
+	var state: WorldState = NewGameSetup.create_default_game(1, 30)
+	var engine: SimulationEngine = SimulationEngine.new(state)
+	var fleet: Fleet = state.fleets[1]
+	var home: int = fleet.system_id
+	var destination: int = -1
+	var middle: int = -1
+	var route: Array[Dictionary] = []
+	var ids: Array = state.systems.keys()
+	ids.sort()
+	var all_ids: Array[int] = []
+	for key: Variant in ids:
+		all_ids.append(int(key))
+		if destination != -1:
+			continue
+		var candidate: Array[Dictionary] = engine.find_route(home, int(key))
+		for i: int in range(candidate.size() - 1):
+			var hop_id: int = int(candidate[i]["to_system_id"])
+			if state.get_system_knowledge(hop_id) == "unknown":
+				destination = int(key)
+				middle = hop_id
+				route = candidate
+				break
+	_check(destination != -1, "Route fog fixture needs an unknown intermediate system")
+	if destination == -1:
+		return
+
+	var middle_system: StarSystem = state.systems[middle] as StarSystem
+	var dest_system: StarSystem = state.systems[destination] as StarSystem
+	middle_system.name = "HiddenIntermediateFixture"
+	dest_system.name = "VisibleDestinationFixture"
+	state.system_knowledge[middle] = "unknown"
+	state.system_knowledge[destination] = "known"
+
+	main.set("state", state)
+	main.set("engine", engine)
+	(main.get("planet_view") as Control).call("bind_engine", engine)
+	main.set("selected_fleet_id", fleet.id)
+	main.call("set_debug_reveal_all", false)
+	panel.call("select_destination_system", destination)
+	var preview: String = str(panel.call("get_route_preview_text"))
+	var home_name: String = (state.systems[home] as StarSystem).name
+	_check(preview.contains(" -> Unknown system -> ") and preview.begins_with("Route: %s -> " % home_name), "Fogged route preview must show Unknown system for an intermediate hop, got: %s" % preview)
+	_check(not preview.contains(middle_system.name), "Fogged route preview must not reveal unknown intermediate system name, got: %s" % preview)
+	_check(preview.contains(dest_system.name), "Fogged route preview must still show known destination names")
+
+	# Selecting the destination through the dropdown must preserve masking.
+	var selector: OptionButton = panel.get("_dest_selector") as OptionButton
+	var dest_ids: Array = panel.get("_dest_system_ids")
+	selector.item_selected.emit(dest_ids.find(destination))
+	_check(str(panel.call("get_route_preview_text")) == preview, "Changing destination must preserve route preview masking")
+
+	main.call("set_debug_reveal_all", true)
+	panel.call("select_destination_system", destination)
+	_check(str(panel.call("get_route_preview_text")).contains(middle_system.name), "Debug reveal must restore route preview names")
+
+	main.call("set_debug_reveal_all", false)
+	fleet.in_transit = true
+	fleet.destination_system_id = middle
+	fleet.final_destination_system_id = destination
+	fleet.remaining_route = []
+	var passed_middle: bool = false
+	for hop: Dictionary in route:
+		if passed_middle:
+			fleet.remaining_route.append(hop)
+		elif int(hop["to_system_id"]) == middle:
+			passed_middle = true
+	main.call("show_galaxy_view")
+	for target: int in [middle, destination]:
+		panel.call("select_destination_system", target)
+		var transit_text: String = _texts(panel)
+		_check(not transit_text.contains(middle_system.name), "Fogged transit display must not reveal unknown system name, got: %s" % transit_text)
+		_check(str(panel.call("get_route_preview_text")).contains("Unknown system"), "Fogged reroute preview must show Unknown system")
+
+	fleet.in_transit = false
+	panel.call("refresh", state, engine, all_ids, fleet.id, true)
+	panel.call("select_destination_system", destination)
+	_check(str(panel.call("get_route_preview_text")).contains(middle_system.name), "FleetPanel refresh must default to revealing route names")
+
+	var saved_knowledge: Dictionary = state.system_knowledge
+	state.system_knowledge = {}
+	panel.call("refresh", state, engine, all_ids, fleet.id, true, false)
+	panel.call("select_destination_system", destination)
+	_check(str(panel.call("get_route_preview_text")).contains(middle_system.name), "World without initialized knowledge must keep route preview names")
+	state.system_knowledge = saved_knowledge
+
+	main.set("state", previous_state)
+	main.set("engine", previous_engine)
+	(main.get("planet_view") as Control).call("bind_engine", previous_engine)
+	main.set("selected_fleet_id", previous_fleet)
+	main.call("set_debug_reveal_all", true)
