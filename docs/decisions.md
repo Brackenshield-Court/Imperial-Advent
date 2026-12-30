@@ -157,3 +157,30 @@ Items 1–5 are **design spec MVP defaults, flagged for project-owner review aft
 6. **Active-planet economy**
    - `SimulationEngine` tracks only planets with buildings in `_active_planet_ids`, rebuilds that set in `set_state()`, and `EconomySystem` visits those planets in sorted ID order.
    - Building definitions are cached by the engine. Engines with no active planets do not load building content.
+
+## Decisions of 2026-12-30 (Slice 6 production chains and construction)
+
+Items marked **MVP default** are design spec defaults, **flagged for project-owner review after Slice 8**. They are provisional implementation choices, not final balance decisions.
+
+1. **Recipes and production buildings — MVP default, review after Slice 8**
+   - `content/recipes.json` defines five recipes with any number of inputs and outputs. `ore_refinery`, `fuel_synthesizer`, and `component_factory` start with their configured default recipes.
+   - `hull_parts` is a refined resource made from refined titanium and tungsten. The raw `resources` array is unchanged.
+   - Refining uses planetary energy only. The recipe loader rejects ore refinery recipes that consume fuel.
+
+2. **Construction — MVP default, review after Slice 8**
+   - `QueueBuilding` pays the full cost from the local stockpile and reserves a planetary or orbital slot immediately.
+   - Each planet builds one item at a time, in the order queued. Construction advances during the same tick in which the command is applied, and does not require energy.
+   - A completed building can operate during the tick in which it completes. Cancellation and refunds are not implemented.
+   - `PlaceBuilding` remains a free, immediate placement command for compatibility.
+
+3. **Production cycles and stalling — MVP default, review after Slice 8**
+   - Inputs are deducted atomically when a cycle starts. That same tick counts as the first tick of progress.
+   - Extraction and production run in building order, so a later building can use resources produced earlier in the same tick.
+   - Missing energy or upkeep pauses production while preserving reserved inputs and progress. Production buildings stalled for missing inputs reserve nothing.
+
+4. **Switching recipes — MVP default, review after Slice 8**
+   - `SetBuildingRecipe` resets progress and discards inputs already reserved for the abandoned cycle, without refunding them. The UI does not send a command when the player selects the recipe already in effect.
+   - Switching clears a `missing_inputs` stall but preserves energy and upkeep stalls.
+
+5. **Active planets**
+   - `_active_planet_ids` includes planets with buildings or a non-empty construction queue. `EconomySystem` visits only those planets, in sorted ID order.

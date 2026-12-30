@@ -73,7 +73,7 @@ Done when the player can run a fleet across the galaxy from the window, and a he
 
 Done when a planet's stockpile grows as expected and the planet view shows it.
 
-### Slice 6: Production chains and construction
+### Slice 6: Production chains and construction (done)
 
 - Data-defined recipes with any number of inputs and outputs, for refining, joining and combining resources. Refining consumes energy.
 - A construction queue for buildings, paid from the local stockpile, respecting planetary and orbital slots.
@@ -170,7 +170,7 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Energy:** Slice 5 uses local, instantaneous, unstored energy from solar arrays and uranium-consuming fission reactors as a provisional MVP default. Pending project-owner review after Slice 8; energy sharing and storage remain undecided.
 - **Upkeep:** Slice 5 charges fission reactors 1 uranium per 24 ticks as a provisional MVP default. Pending project-owner review after Slice 8.
 - **Orbital slots:** Slice 5 defines provisional planetary and orbital buildings and slot counts. Pending project-owner review after Slice 8.
-- **Recipes:** the specific recipes and quantities.
+- **Recipes:** Slice 6 adds five provisional recipes and hull parts as a design spec MVP default. Pending project-owner review after Slice 8; final recipes and quantities remain undecided.
 - **Depletion:** deferred. Undecided whether deposits run out or decline.
 - **Armour:** whether to leave armour out until combat exists or give it another use.
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.

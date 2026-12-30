@@ -18,6 +18,7 @@ var planetary_slots: int = 0
 var orbital_slots: int = 0
 var stockpile: Dictionary = {}
 var buildings: Array[BuildingInstance] = []
+var construction_queue: Array[ConstructionItem] = []
 var energy_produced: int = 0
 var energy_consumed: int = 0
 
@@ -64,6 +65,9 @@ func used_slots(slot_type: String) -> int:
 	for building: BuildingInstance in buildings:
 		if building.slot_type == slot_type:
 			count += 1
+	for item: ConstructionItem in construction_queue:
+		if item.slot_type == slot_type:
+			count += 1
 	return count
 
 
@@ -105,6 +109,10 @@ func to_dict() -> Dictionary:
 	for building: BuildingInstance in buildings:
 		serialized_buildings.append(building.to_dict())
 
+	var serialized_construction: Array[Dictionary] = []
+	for item: ConstructionItem in construction_queue:
+		serialized_construction.append(item.to_dict())
+
 	return {
 		"id": id,
 		"name": name,
@@ -118,6 +126,7 @@ func to_dict() -> Dictionary:
 		"orbital_slots": orbital_slots,
 		"stockpile": sorted_stockpile,
 		"buildings": serialized_buildings,
+		"construction_queue": serialized_construction,
 		"energy_produced": energy_produced,
 		"energy_consumed": energy_consumed,
 		"custom_planetary_slots": custom_planetary_slots,

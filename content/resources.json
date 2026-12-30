@@ -9,6 +9,7 @@
     {"id": "titanium", "name": "Titanium", "unlocked_by": ""},
     {"id": "tungsten", "name": "Tungsten", "unlocked_by": ""},
     {"id": "uranium", "name": "Uranium", "unlocked_by": ""},
-    {"id": "fuel", "name": "Fuel", "unlocked_by": ""}
+    {"id": "fuel", "name": "Fuel", "unlocked_by": ""},
+    {"id": "hull_parts", "name": "Hull Parts", "unlocked_by": ""}
   ]
 }

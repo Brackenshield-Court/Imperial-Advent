@@ -3,6 +3,7 @@ extends RefCounted
 
 const RESOURCES_PATH: String = "res://content/resources.json"
 const BUILDINGS_PATH: String = "res://content/buildings.json"
+const RECIPES_PATH: String = "res://content/recipes.json"
 const GALAXY_PATH: String = "res://content/galaxy.json"
 
 
@@ -192,8 +193,105 @@ static func load_buildings(path: String = BUILDINGS_PATH) -> Dictionary:
 				normalized_costs[str(cost_key)] = int(costs[cost_key])
 			normalized[key] = normalized_costs
 
+		var default_recipe: Variant = entry.get("default_recipe_id", "")
+		if not (default_recipe is String):
+			push_error("ContentLoader: '%s' building '%s' default_recipe_id must be a string" % [path, building_id])
+			return {}
+		normalized["default_recipe_id"] = str(default_recipe)
+
 		result[building_id] = normalized
 	return result
+
+
+static func load_recipes(path: String = RECIPES_PATH) -> Dictionary:
+	var resources: Array[Dictionary] = load_all_resources()
+	if resources.is_empty():
+		return {}
+	var resource_ids: Dictionary = {}
+	for resource: Dictionary in resources:
+		resource_ids[str(resource["id"])] = true
+	var buildings: Dictionary = load_buildings()
+	if buildings.is_empty():
+		return {}
+
+	var root: Dictionary = load_json_dict(path)
+	if root.is_empty():
+		return {}
+	if not root.has("recipes") or not (root["recipes"] is Array):
+		push_error("ContentLoader: '%s' must contain a 'recipes' array" % path)
+		return {}
+
+	var result: Dictionary = {}
+	for entry_var: Variant in (root["recipes"] as Array):
+		if not (entry_var is Dictionary):
+			push_error("ContentLoader: '%s' contains a non-object recipe entry" % path)
+			return {}
+		var entry: Dictionary = entry_var as Dictionary
+		var normalized: Dictionary = {}
+		for key: String in ["id", "name", "building_id", "unlocked_by"]:
+			if not entry.has(key) or not (entry[key] is String):
+				push_error("ContentLoader: '%s' recipe requires string key '%s'" % [path, key])
+				return {}
+			var value: String = entry[key]
+			if key != "unlocked_by" and value.is_empty():
+				push_error("ContentLoader: '%s' recipe has empty '%s'" % [path, key])
+				return {}
+			normalized[key] = value
+
+		var recipe_id: String = normalized["id"]
+		if result.has(recipe_id):
+			push_error("ContentLoader: '%s' has duplicate recipe id '%s'" % [path, recipe_id])
+			return {}
+		var building_id: String = normalized["building_id"]
+		if not buildings.has(building_id):
+			push_error("ContentLoader: '%s' recipe '%s' uses unknown building '%s'" % [path, recipe_id, building_id])
+			return {}
+		if not entry.has("ticks") or not _is_nonnegative_int(entry["ticks"]) or int(entry["ticks"]) < 1:
+			push_error("ContentLoader: '%s' recipe '%s' requires positive integer 'ticks'" % [path, recipe_id])
+			return {}
+		normalized["ticks"] = int(entry["ticks"])
+
+		for key: String in ["inputs", "outputs"]:
+			if not entry.has(key) or not (entry[key] is Dictionary):
+				push_error("ContentLoader: '%s' recipe '%s' %s must be an object" % [path, recipe_id, key])
+				return {}
+			var amounts: Dictionary = entry[key]
+			if key == "outputs" and amounts.is_empty():
+				push_error("ContentLoader: '%s' recipe '%s' must have at least one output" % [path, recipe_id])
+				return {}
+			var amount_keys: Array = amounts.keys()
+			for amount_key: Variant in amount_keys:
+				if not (amount_key is String) or not resource_ids.has(amount_key):
+					push_error("ContentLoader: '%s' recipe '%s' has unknown %s resource '%s'" % [path, recipe_id, key, str(amount_key)])
+					return {}
+			amount_keys.sort()
+			var normalized_amounts: Dictionary = {}
+			for amount_key: Variant in amount_keys:
+				if not _is_nonnegative_int(amounts[amount_key]) or int(amounts[amount_key]) < 1:
+					push_error("ContentLoader: '%s' recipe '%s' has invalid %s entry '%s'" % [path, recipe_id, key, str(amount_key)])
+					return {}
+				normalized_amounts[str(amount_key)] = int(amounts[amount_key])
+			normalized[key] = normalized_amounts
+
+		if building_id == "ore_refinery" and (normalized["inputs"] as Dictionary).has("fuel"):
+			push_error("ContentLoader: '%s' recipe '%s' cannot refine using fuel; refining uses energy" % [path, recipe_id])
+			return {}
+		result[recipe_id] = normalized
+
+	if path == RECIPES_PATH:
+		var building_keys: Array = buildings.keys()
+		building_keys.sort()
+		for key: Variant in building_keys:
+			var building: Dictionary = buildings[key]
+			var default_id: String = str(building.get("default_recipe_id", ""))
+			if default_id.is_empty():
+				continue
+			if not result.has(default_id) or str((result[default_id] as Dictionary)["building_id"]) != str(key):
+				push_error("ContentLoader: building '%s' has invalid default recipe '%s'" % [str(key), default_id])
+				return {}
+	return result
+
+
 
 
 static func _is_nonnegative_int(value: Variant) -> bool:

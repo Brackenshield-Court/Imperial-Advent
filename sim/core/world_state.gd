@@ -17,6 +17,7 @@ var fleets: Dictionary = {}
 var command_queue: Array[Command] = []
 var next_sequence_number: int = 1
 var next_building_id: int = 1
+var next_construction_id: int = 1
 var event_log: Array[SimEvent] = []
 
 
@@ -59,5 +60,6 @@ func to_dict() -> Dictionary:
 		"command_queue": serialized_commands,
 		"next_sequence_number": next_sequence_number,
 		"next_building_id": next_building_id,
+		"next_construction_id": next_construction_id,
 		"event_log": serialized_events,
 	}

@@ -1,0 +1,9 @@
+{
+  "recipes": [
+    {"id":"refine_titanium","name":"Refine Titanium","building_id":"ore_refinery","inputs":{"titanium_ore":4},"outputs":{"titanium":2},"ticks":2,"unlocked_by":""},
+    {"id":"refine_tungsten","name":"Refine Tungsten","building_id":"ore_refinery","inputs":{"tungsten_ore":4},"outputs":{"tungsten":2},"ticks":2,"unlocked_by":""},
+    {"id":"refine_uranium","name":"Refine Uranium","building_id":"ore_refinery","inputs":{"uranium_ore":4},"outputs":{"uranium":1},"ticks":4,"unlocked_by":""},
+    {"id":"refine_fuel","name":"Synthesize Fuel","building_id":"fuel_synthesizer","inputs":{"volatiles":4},"outputs":{"fuel":4},"ticks":2,"unlocked_by":""},
+    {"id":"fabricate_hull_parts","name":"Fabricate Hull Parts","building_id":"component_factory","inputs":{"titanium":4,"tungsten":2},"outputs":{"hull_parts":1},"ticks":4,"unlocked_by":""}
+  ]
+}

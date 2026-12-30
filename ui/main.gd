@@ -29,6 +29,7 @@ var debug_reveal_all: bool = DEFAULT_DEBUG_REVEAL_ALL
 var galaxy_view: GalaxyView
 var system_view: SystemView
 var planet_view: PlanetView
+var planet_scroll: ScrollContainer
 var fleet_panel: FleetPanel
 var event_log_panel: EventLogPanel
 
@@ -132,9 +133,15 @@ func _build_ui() -> void:
 	system_view.back_to_galaxy_requested.connect(show_galaxy_view)
 	view_stack.add_child(system_view)
 
+	planet_scroll = ScrollContainer.new()
+	planet_scroll.name = "PlanetScroll"
+	planet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	view_stack.add_child(planet_scroll)
 	planet_view = PlanetView.new()
+	planet_view.bind_engine(engine)
 	planet_view.open_system_requested.connect(open_system)
-	view_stack.add_child(planet_view)
+	planet_view.economy_command_queued.connect(_refresh_ui)
+	planet_scroll.add_child(planet_view)
 
 	var right_panel: PanelContainer = PanelContainer.new()
 	right_panel.custom_minimum_size = Vector2(300, 0)
@@ -398,6 +405,7 @@ func _refresh_ui() -> void:
 	galaxy_view.visible = (active_view == "galaxy")
 	system_view.visible = (active_view == "system")
 	planet_view.visible = (active_view == "planet")
+	planet_scroll.visible = planet_view.visible
 
 	for view_key: Variant in _view_buttons.keys():
 		var btn: Button = _view_buttons[view_key] as Button
