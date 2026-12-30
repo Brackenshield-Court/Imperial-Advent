@@ -25,6 +25,11 @@ var _build_selector: OptionButton
 var _build_button: Button
 var _pending_label: Label
 var _recipe_rows: Dictionary = {}
+var _ship_class_defs: Dictionary = {}
+var _shipyard_box: VBoxContainer
+var _shipyard_queue_label: Label
+var _ship_selector: OptionButton
+var _ship_button: Button
 
 
 func _init() -> void:
@@ -71,6 +76,7 @@ func _init() -> void:
 	add_child(buildings_title)
 	_buildings_label = _add_text_label()
 	_build_production_controls()
+	_build_shipyard_controls()
 
 
 func _add_text_label() -> Label:
@@ -115,6 +121,7 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 	_refresh_economy(planet, deposits_visible)
 	_deposits_visible = deposits_visible
 	_refresh_production_controls(state, planet, deposits_visible)
+	_refresh_shipyard_controls(state, planet)
 
 	if not deposits_visible:
 		_deposits_label.text = "Unrevealed — enable Debug Reveal"
@@ -232,6 +239,9 @@ func _build_production_controls() -> void:
 
 func _clear_production_controls() -> void:
 	_planet_id = -1
+	_shipyard_box.visible = false
+	_shipyard_queue_label.text = ""
+	_ship_selector.clear()
 	_construction_box.visible = false
 	_production_box.visible = false
 	_queue_label.text = ""
@@ -443,3 +453,105 @@ func _after_order() -> void:
 func _on_back_pressed() -> void:
 	if _parent_system_id != -1:
 		open_system_requested.emit(_parent_system_id)
+
+
+func _build_shipyard_controls() -> void:
+	_ship_class_defs = ContentLoader.load_ship_classes()
+	_shipyard_box = VBoxContainer.new()
+	_shipyard_box.name = "ShipyardControls"
+	add_child(_shipyard_box)
+
+	var title: Label = Label.new()
+	title.text = "Shipyard Queue"
+	_shipyard_box.add_child(title)
+
+	_shipyard_queue_label = Label.new()
+	_shipyard_queue_label.name = "ShipyardQueueLabel"
+	_shipyard_queue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shipyard_box.add_child(_shipyard_queue_label)
+
+	var caption: Label = Label.new()
+	caption.text = "Queue Ship"
+	_shipyard_box.add_child(caption)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	_shipyard_box.add_child(row)
+	_ship_selector = OptionButton.new()
+	_ship_selector.name = "QueueShipSelector"
+	_ship_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_ship_selector)
+
+	_ship_button = Button.new()
+	_ship_button.name = "BuildShipButton"
+	_ship_button.text = "Build Ship"
+	_ship_button.pressed.connect(_on_build_ship_pressed)
+	row.add_child(_ship_button)
+	_shipyard_box.visible = false
+
+
+func _refresh_shipyard_controls(state: WorldState, planet: Planet) -> void:
+	var has_shipyard: bool = false
+	var powered_shipyard: bool = false
+	for building: BuildingInstance in planet.buildings:
+		if building.building_id == "shipyard":
+			has_shipyard = true
+			if building.active and building.stalled_reason.is_empty():
+				powered_shipyard = true
+	_shipyard_box.visible = planet.owner_id == 1 and has_shipyard
+	if not _shipyard_box.visible:
+		return
+
+	var lines: Array[String] = []
+	for i: int in planet.ship_queue.size():
+		var item: ShipConstructionItem = planet.ship_queue[i]
+		var line: String = "%d. %s — %d/%dt remaining" % [i + 1, item.ship_class_id, item.ticks_remaining, item.total_ticks]
+		if i > 0:
+			line += " (waiting)"
+		elif not powered_shipyard:
+			line += " (paused)"
+		lines.append(line)
+	for cmd: Command in state.command_queue:
+		if cmd.command_type != Command.TYPE_QUEUE_SHIP:
+			continue
+		var pid: Variant = cmd.payload.get("planet_id", null)
+		if (pid is int or pid is float) and int(pid) == planet.id:
+			lines.append("Pending: build ship %s" % str(cmd.payload.get("ship_class_id", "")))
+	_shipyard_queue_label.text = "Empty" if lines.is_empty() else "\n".join(lines)
+
+	var previous: String = ""
+	if _ship_selector.selected >= 0 and _ship_selector.selected < _ship_selector.item_count:
+		previous = str(_ship_selector.get_item_metadata(_ship_selector.selected))
+
+	var options: Array[String] = []
+	for preferred: String in ["TEST-scout", "TEST-hauler", "TEST-outpost", "TEST-colony"]:
+		if _ship_class_defs.has(preferred):
+			options.append(preferred)
+	var keys: Array = _ship_class_defs.keys()
+	keys.sort()
+	for key: Variant in keys:
+		if not options.has(str(key)):
+			options.append(str(key))
+
+	var captions: Array[String] = []
+	for class_id: String in options:
+		var def: Dictionary = _ship_class_defs[class_id] as Dictionary
+		var burn: int = int(def["fuel_burn_per_jump"])
+		var jumps: int = int(int(def["fuel_capacity"]) / burn) if burn > 0 else 0
+		captions.append("%s — %s | %d ticks | %d jumps" % [
+			str(def["name"]), _format_cost(def["build_cost"] as Dictionary), int(def["build_ticks"]), jumps
+		])
+	_set_options(_ship_selector, options, captions, previous)
+	_ship_selector.disabled = options.is_empty()
+	_ship_button.disabled = options.is_empty() or _engine == null
+
+
+func _on_build_ship_pressed() -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	var index: int = _ship_selector.selected
+	if planet.owner_id != 1 or not _shipyard_box.visible or index < 0 or index >= _ship_selector.item_count:
+		return
+	var class_id: String = str(_ship_selector.get_item_metadata(index))
+	_engine.enqueue_queue_ship(_state.tick, planet.id, class_id)
+	_after_order()

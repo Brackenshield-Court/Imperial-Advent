@@ -154,17 +154,26 @@ func _refresh_selected_fleet(
 		var ship: Ship = state.ships[ship_id]
 		var design_name: String = "Unknown"
 		var max_hull: float = 100.0
+		var max_fuel: int = 0
 		if state.ship_designs.has(ship.design_id):
 			var design: ShipDesign = state.ship_designs[ship.design_id]
 			design_name = design.name
 			max_hull = design.max_hull
-		ship_lines.append("%s (%s) — Hull %.0f/%.0f" % [
+			max_fuel = design.fuel_capacity
+		ship_lines.append("%s (%s) — Hull %.0f/%.0f | Fuel %d/%d" % [
 			ship.name,
 			design_name,
 			ship.current_hull,
 			max_hull,
+			ship.fuel,
+			max_fuel,
 		])
 	_ships_label.text = "\n".join(ship_lines) if not ship_lines.is_empty() else "No ships"
+	var jumps: int = MovementSystem.fleet_max_jumps(state, fleet)
+	if jumps < 0:
+		_ships_label.text += "\nFleet range: No fuel required"
+	else:
+		_ships_label.text += "\nFleet range: %d jumps (weakest ship)" % jumps
 
 	# Populate destination selector with visible systems.
 	var prev_dest: int = _selected_dest_id

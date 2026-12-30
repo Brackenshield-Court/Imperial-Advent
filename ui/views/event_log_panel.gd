@@ -199,6 +199,24 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 			SimEvent.TYPE_HAUL_SKIPPED:
 				detail = "%s: %s" % [fleet_name, str(d.get("reason", ""))]
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
+	if ev.event_type in [SimEvent.TYPE_SHIP_QUEUED, SimEvent.TYPE_SHIP_COMPLETED, SimEvent.TYPE_SHIP_REFUELED]:
+		var planet_name: String = _hauling_planet_name(state, int(d.get("planet_id", -1)))
+		var detail: String = ""
+		match ev.event_type:
+			SimEvent.TYPE_SHIP_QUEUED:
+				detail = "%s queued for construction on %s (%dt)" % [
+					str(d.get("ship_class_id", "")), planet_name, int(d.get("total_ticks", 0))
+				]
+			SimEvent.TYPE_SHIP_COMPLETED:
+				detail = "%s built on %s and joined Fleet #%d with %d fuel" % [
+					str(d.get("ship_name", "")), planet_name, int(d.get("fleet_id", -1)), int(d.get("fuel", 0))
+				]
+			SimEvent.TYPE_SHIP_REFUELED:
+				detail = "%s received %d fuel from %s (%d/%d)" % [
+					str(d.get("ship_name", "")), int(d.get("amount", 0)), planet_name,
+					int(d.get("fuel", 0)), int(d.get("fuel_capacity", 0))
+				]
+		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]

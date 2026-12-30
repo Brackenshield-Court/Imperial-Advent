@@ -250,3 +250,35 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - Existing `ShipDesign` constructor arguments and default values remain unchanged. New fuel fields default to zero.
    - `max_jumps()` returns the whole number of jumps available from a full tank, or zero when fuel burn is not positive. Actual fuel consumption, refuelling, and ship construction are deferred to Slice 7b.
    - Supersedes: the main scene starting with `NewGameSetup.create_sandbox()`; it now uses `NewGameSetup.create_default_game()`.
+
+## Decisions of 2026-12-30 (Slice 7b shipyards and refuelling)
+
+Items 1–5 are **design spec MVP defaults, flagged for project-owner review after Slice 8**. They are provisional implementation choices, not final balance decisions.
+
+1. **Orbital Shipyard — MVP default, review after Slice 8**
+   - The Orbital Shipyard uses an orbital slot and 4 energy, and can be built on rocky planets, icy planets, gas giants, and asteroid belts. It costs 50 titanium, 20 tungsten, and 2 hull parts and takes 20 ticks.
+   - The default home planet's solar array supplies 6 energy. A shipyard alongside a titanium mine uses 5 energy, leaving little spare power for other buildings.
+
+2. **Starting fuel — MVP default, review after Slice 8**
+   - In `NewGameSetup.create_default_game()`, the starter scout begins with a full tank of 40 fuel, and the home planet receives a provisional **40 fuel**. This lets the scout fly and return before a Fuel Synthesizer exists.
+   - The legacy `create_sandbox()` retains its 80 fuel stockpile.
+   - Supersedes: the 80-fuel starting stockpile from Slice 5, for default games only.
+
+3. **Ship construction — MVP default, review after Slice 8**
+   - `QueueShip` pays the full cost immediately from the local stockpile. Each planet builds one ship at a time in FIFO order, beginning on the same tick as the command. Additional shipyards provide redundancy but do not build in parallel.
+   - Missing power, a stalled or missing shipyard, or loss of ownership pauses construction while preserving progress. Cancellation and refunds are not implemented.
+   - The completed ship has full hull and fuel and joins a new fleet in the planet's system. Haulers automatically enable hauling.
+
+4. **Fuel and movement — MVP default, review after Slice 8**
+   - A move order is rejected unless every fuel-using ship can finish the entire route. Rerouting checks only hops after the current, already-paid jump.
+   - Fuel is deducted when each hop departs. Legacy designs with zero fuel burn remain unrestricted by fuel.
+   - Pathfinding still chooses the fastest route; it does not search for an alternative route that uses less fuel.
+
+5. **Refuelling — MVP default, review after Slice 8**
+   - Idle fleets refuel after the economy phase and before hauling, including on the tick they arrive. Fleets are served in ascending fleet ID order.
+   - Each ship takes up to `REFUEL_PER_TICK = 20` fuel per tick from local owned planets, in ascending planet ID order. If one planet runs out, the ship can take the remainder from another local owned planet in the same tick.
+   - Refuelling can use any fuel in the stockpile, regardless of stock targets or hauling reservations.
+
+6. **Identifiers and tracking**
+   - Ship, fleet, and ship construction counters only increase. `set_state()` synchronizes them with existing entities, and allocation checks again to avoid collisions.
+   - `SimulationEngine` tracks idle fleets separately from moving fleets for refuelling.
