@@ -29,6 +29,10 @@ func _engine(p_seed: int = 1) -> SimulationEngine:
 		state.systems[id] = StarSystem.new(id, "System %d" % id, Vector2(id * 10, 0))
 	state.lanes[1] = Lane.new(1, 1, 2, 3)
 	state.lanes[2] = Lane.new(2, 2, 3, 2)
+	(state.systems[1] as StarSystem).lane_ids.append(1)
+	(state.systems[2] as StarSystem).lane_ids.append(1)
+	(state.systems[2] as StarSystem).lane_ids.append(2)
+	(state.systems[3] as StarSystem).lane_ids.append(2)
 	state.fleets[1] = Fleet.new(1, "Test Fleet", 1)
 	return SimulationEngine.new(state)
 
@@ -64,10 +68,11 @@ func _test_rejections() -> void:
 		["unknown fleet", 99, 2],
 		["unknown system", 1, 99],
 		["already there", 1, 1],
-		["no direct lane", 1, 3],
+		["unreachable system", 1, 4],
 	]
 	for c: Array in cases:
 		var engine: SimulationEngine = _engine()
+		engine.state.systems[4] = StarSystem.new(4, "Isolated System 4", Vector2(100, 0))
 		var before: String = JSON.stringify((engine.state.fleets[1] as Fleet).to_dict())
 		engine.enqueue_move_fleet(0, c[1], c[2])
 		_check(_types(engine.step()) == [SimEvent.TYPE_ORDER_REJECTED], "Not rejected: %s" % c[0])
@@ -90,12 +95,23 @@ func _test_future_command() -> void:
 func _test_sequence_order() -> void:
 	var engine: SimulationEngine = _engine()
 	engine.state.lanes[3] = Lane.new(3, 1, 3, 4)
+	(engine.state.systems[1] as StarSystem).lane_ids.append(3)
+	(engine.state.systems[3] as StarSystem).lane_ids.append(3)
 	# Queued out of order: sequence 5 must still apply before sequence 10.
 	engine.enqueue_command(Command.move_fleet(0, 10, 1, 3))
 	engine.enqueue_command(Command.move_fleet(0, 5, 1, 2))
 	var events: Array[SimEvent] = engine.step()
-	_check(_types(events) == [SimEvent.TYPE_FLEET_DEPARTED, SimEvent.TYPE_ORDER_REJECTED], "Wrong command order")
-	_check((engine.state.fleets[1] as Fleet).destination_system_id == 2, "Lower sequence number did not win")
+	_check(_types(events) == [SimEvent.TYPE_FLEET_DEPARTED, SimEvent.TYPE_FLEET_REDIRECTED], "Wrong command order")
+	var fleet: Fleet = engine.state.fleets[1]
+	_check(fleet.destination_system_id == 2, "Lower sequence number did not start jump to system 2")
+	_check(fleet.final_destination_system_id == 3, "Higher sequence reroute did not update final destination")
+	engine.step() # tick 1
+	engine.step() # tick 2
+	_check(_types(engine.step()) == [SimEvent.TYPE_FLEET_PASSED_THROUGH], "Fleet did not pass through system 2 on tick 3")
+	_check(fleet.system_id == 2 and fleet.destination_system_id == 3, "Fleet did not continue from 2 to 3")
+	engine.step() # tick 4
+	_check(_types(engine.step()) == [SimEvent.TYPE_FLEET_ARRIVED], "Fleet did not arrive at system 3 on tick 5")
+	_check(fleet.system_id == 3 and not fleet.in_transit, "Fleet did not stop at system 3")
 
 
 func _rolls(p_seed: int) -> Array[int]:

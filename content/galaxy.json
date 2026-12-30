@@ -5,7 +5,7 @@
   "distance_per_tick": 10,
   "min_system_distance": 40,
   "map_density_scale": 1.8,
-  "extra_lane_chance": 0.35,
+  "extra_lane_chance": 0.05,
   "home_guaranteed_richness_max": 2,
   "planet_types": ["rocky", "gas_giant", "icy", "asteroid_belt"]
 }

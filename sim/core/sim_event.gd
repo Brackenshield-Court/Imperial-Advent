@@ -3,6 +3,8 @@ extends RefCounted
 
 const TYPE_FLEET_DEPARTED: String = "FleetDeparted"
 const TYPE_FLEET_ARRIVED: String = "FleetArrived"
+const TYPE_FLEET_PASSED_THROUGH: String = "FleetPassedThrough"
+const TYPE_FLEET_REDIRECTED: String = "FleetRedirected"
 const TYPE_ORDER_REJECTED: String = "OrderRejected"
 
 var tick: int = 0
