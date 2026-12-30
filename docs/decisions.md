@@ -127,3 +127,33 @@
    - Decided by the project owner, 2026-12-30.
    - UI panels (`GalaxyView`, `SystemView`, `PlanetView`, `FleetPanel`, `EventLogPanel`) refresh only when `state.tick` advances or a user action (selection, view switch, order, filter, toggle) occurs—never on idle `_process` frames.
    - All gameplay mutations go through `SimulationEngine.enqueue_move_fleet(...)`; Event Log filtering (`Show pass-through events`) filters only the displayed list without mutating `WorldState.event_log`.
+
+## Decisions of 2026-12-30 (Slice 5 stockpiles and extraction)
+
+Items 1–5 are **design spec MVP defaults, flagged for project-owner review after Slice 8**. They are provisional implementation choices, not final balance decisions.
+
+1. **Resource and building definitions — MVP default, review after Slice 8**
+   - Refined resources are stored in a separate `refined_resources` array so the original `resources` array, `ContentLoader.load_resources()`, and Slice 2 galaxy generation remain unchanged.
+   - The eight building definitions, extraction rates, build costs, and build times are those in `docs/slices/05-stockpiles-and-extraction.md`. Deposits do not deplete.
+
+2. **Planetary and orbital slots — MVP default, review after Slice 8**
+   - Surface planets (rocky and icy) have `size + 2` planetary slots; gas giants and asteroid belts have none. Every planet has `size + 1` orbital slots.
+   - Mines use planetary slots; rigs, volatiles harvesters, and solar arrays use orbital slots. Fission reactors use planetary slots.
+   - Default slots follow any planet-type change made during galaxy generation. Explicit constructor slot counts are preserved.
+
+3. **Energy — MVP default, review after Slice 8**
+   - Energy is local to each planet, computed every tick, and neither shared nor stored.
+   - Solar arrays produce 6 energy; fission reactors produce 20. If total demand exceeds production, every energy-consuming building on that planet stalls until enough energy is available.
+   - `energy_consumed` records total demand, including stalled consumers, so a brownout remains visible.
+
+4. **Upkeep — MVP default, review after Slice 8**
+   - Fission reactors consume 1 refined uranium after every 24 elapsed ticks (when the clock reaches ticks 24, 48, 72, and so on).
+   - Payment is atomic and follows building order. If payment fails, the building stalls and retries each tick, paying and resuming as soon as the required resources are available.
+
+5. **Starter planet and placement — MVP default, review after Slice 8**
+   - The first home-system planet with titanium ore becomes the player's home planet, starting with 100 titanium, 40 tungsten, 10 uranium, 80 fuel, one solar array, and one matching titanium extractor.
+   - `PlaceBuilding` places a building immediately and free of charge in Slice 5. Slice 6 adds costs and construction queues.
+
+6. **Active-planet economy**
+   - `SimulationEngine` tracks only planets with buildings in `_active_planet_ids`, rebuilds that set in `set_state()`, and `EconomySystem` visits those planets in sorted ID order.
+   - Building definitions are cached by the engine. Engines with no active planets do not load building content.

@@ -2,6 +2,7 @@ class_name ContentLoader
 extends RefCounted
 
 const RESOURCES_PATH: String = "res://content/resources.json"
+const BUILDINGS_PATH: String = "res://content/buildings.json"
 const GALAXY_PATH: String = "res://content/galaxy.json"
 
 
@@ -74,6 +75,134 @@ static func load_resources(path: String = RESOURCES_PATH) -> Array[Dictionary]:
 		})
 
 	return result
+
+
+static func load_all_resources(path: String = RESOURCES_PATH) -> Array[Dictionary]:
+	var result: Array[Dictionary] = load_resources(path)
+	if result.is_empty():
+		return []
+
+	var root: Dictionary = load_json_dict(path)
+	if not root.has("refined_resources") or not (root["refined_resources"] is Array):
+		push_error("ContentLoader: '%s' must contain a 'refined_resources' array" % path)
+		return []
+
+	var seen_ids: Dictionary = {}
+	for raw: Dictionary in result:
+		seen_ids[str(raw["id"])] = true
+
+	for entry_var: Variant in (root["refined_resources"] as Array):
+		if not (entry_var is Dictionary):
+			push_error("ContentLoader: '%s' contains a non-object refined resource entry" % path)
+			return []
+		var entry: Dictionary = entry_var as Dictionary
+		for req_key: String in ["id", "name", "unlocked_by"]:
+			if not entry.has(req_key) or not (entry[req_key] is String):
+				push_error("ContentLoader: '%s' refined resource requires string key '%s'" % [path, req_key])
+				return []
+		var res_id: String = entry["id"]
+		if res_id.is_empty() or seen_ids.has(res_id):
+			push_error("ContentLoader: '%s' has empty or duplicate resource id '%s'" % [path, res_id])
+			return []
+		seen_ids[res_id] = true
+		result.append({
+			"id": res_id,
+			"name": str(entry["name"]),
+			"unlocked_by": str(entry["unlocked_by"]),
+		})
+	return result
+
+
+static func load_buildings(path: String = BUILDINGS_PATH) -> Dictionary:
+	var resources: Array[Dictionary] = load_all_resources()
+	if resources.is_empty():
+		return {}
+	var resource_ids: Dictionary = {}
+	for resource: Dictionary in resources:
+		resource_ids[str(resource["id"])] = true
+
+	var root: Dictionary = load_json_dict(path)
+	if root.is_empty():
+		return {}
+	if not root.has("buildings") or not (root["buildings"] is Array):
+		push_error("ContentLoader: '%s' must contain a 'buildings' array" % path)
+		return {}
+
+	var result: Dictionary = {}
+	for entry_var: Variant in (root["buildings"] as Array):
+		if not (entry_var is Dictionary):
+			push_error("ContentLoader: '%s' contains a non-object building entry" % path)
+			return {}
+		var entry: Dictionary = entry_var as Dictionary
+		var normalized: Dictionary = {}
+
+		for key: String in ["id", "name", "slot_type", "extracts_resource", "unlocked_by"]:
+			if not entry.has(key) or not (entry[key] is String):
+				push_error("ContentLoader: '%s' building requires string key '%s'" % [path, key])
+				return {}
+			normalized[key] = str(entry[key])
+
+		var building_id: String = normalized["id"]
+		if building_id.is_empty() or result.has(building_id):
+			push_error("ContentLoader: '%s' has empty or duplicate building id '%s'" % [path, building_id])
+			return {}
+		if str(normalized["name"]).is_empty():
+			push_error("ContentLoader: '%s' building '%s' has an empty name" % [path, building_id])
+			return {}
+		if not (str(normalized["slot_type"]) in ["planetary", "orbital"]):
+			push_error("ContentLoader: '%s' building '%s' has invalid slot_type" % [path, building_id])
+			return {}
+		var extracts: String = normalized["extracts_resource"]
+		if not extracts.is_empty() and not resource_ids.has(extracts):
+			push_error("ContentLoader: '%s' building '%s' extracts unknown resource '%s'" % [path, building_id, extracts])
+			return {}
+
+		if not entry.has("allowed_planet_types") or not (entry["allowed_planet_types"] is Array):
+			push_error("ContentLoader: '%s' building '%s' allowed_planet_types must be an array" % [path, building_id])
+			return {}
+		var allowed: Array[String] = []
+		for type_var: Variant in (entry["allowed_planet_types"] as Array):
+			if not (type_var is String) or str(type_var).is_empty():
+				push_error("ContentLoader: '%s' building '%s' has an invalid planet type" % [path, building_id])
+				return {}
+			allowed.append(str(type_var))
+		if allowed.is_empty():
+			push_error("ContentLoader: '%s' building '%s' must allow at least one planet type" % [path, building_id])
+			return {}
+		normalized["allowed_planet_types"] = allowed
+
+		for key: String in ["base_output_per_tick", "energy_output", "energy_use", "build_ticks"]:
+			if not entry.has(key) or not _is_nonnegative_int(entry[key]):
+				push_error("ContentLoader: '%s' building '%s' requires non-negative integer '%s'" % [path, building_id, key])
+				return {}
+			normalized[key] = int(entry[key])
+
+		for key: String in ["upkeep", "build_cost"]:
+			if not entry.has(key) or not (entry[key] is Dictionary):
+				push_error("ContentLoader: '%s' building '%s' %s must be an object" % [path, building_id, key])
+				return {}
+			var costs: Dictionary = entry[key]
+			var cost_keys: Array = costs.keys()
+			cost_keys.sort()
+			var normalized_costs: Dictionary = {}
+			for cost_key: Variant in cost_keys:
+				if not (cost_key is String) or not resource_ids.has(cost_key) or not _is_nonnegative_int(costs[cost_key]):
+					push_error("ContentLoader: '%s' building '%s' has invalid %s entry '%s'" % [path, building_id, key, str(cost_key)])
+					return {}
+				normalized_costs[str(cost_key)] = int(costs[cost_key])
+			normalized[key] = normalized_costs
+
+		result[building_id] = normalized
+	return result
+
+
+static func _is_nonnegative_int(value: Variant) -> bool:
+	if value is int:
+		return int(value) >= 0
+	if value is float:
+		var number: float = value
+		return is_finite(number) and number >= 0.0 and number == floor(number)
+	return false
 
 
 static func load_galaxy_config(path: String = GALAXY_PATH) -> Dictionary:

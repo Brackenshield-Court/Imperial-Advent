@@ -5,9 +5,24 @@ var id: int = 0
 var name: String = ""
 var system_id: int = 0
 var orbit_index: int = 0
-var planet_type: String = ""
+# Generation may convert a planet's type after construction; default slots follow it.
+var planet_type: String = "":
+	set(value):
+		planet_type = value
+		_sync_default_slots()
 var size: int = 1
 var deposits: Dictionary = {}
+
+var owner_id: int = 0
+var planetary_slots: int = 0
+var orbital_slots: int = 0
+var stockpile: Dictionary = {}
+var buildings: Array[BuildingInstance] = []
+var energy_produced: int = 0
+var energy_consumed: int = 0
+
+var custom_planetary_slots: bool = false
+var custom_orbital_slots: bool = false
 
 
 func _init(
@@ -17,15 +32,60 @@ func _init(
 	p_orbit_index: int = 0,
 	p_planet_type: String = "",
 	p_size: int = 1,
-	p_deposits: Dictionary = {}
+	p_deposits: Dictionary = {},
+	p_planetary_slots: int = -1,
+	p_orbital_slots: int = -1
 ) -> void:
 	id = p_id
 	name = p_name
 	system_id = p_system_id
 	orbit_index = p_orbit_index
-	planet_type = p_planet_type
 	size = p_size
+	planet_type = p_planet_type
 	deposits = p_deposits.duplicate()
+	custom_planetary_slots = p_planetary_slots >= 0
+	custom_orbital_slots = p_orbital_slots >= 0
+	if custom_planetary_slots:
+		planetary_slots = p_planetary_slots
+	if custom_orbital_slots:
+		orbital_slots = p_orbital_slots
+	_sync_default_slots()
+
+
+func _sync_default_slots() -> void:
+	if not custom_planetary_slots:
+		planetary_slots = size + 2 if planet_type == "rocky" or planet_type == "icy" else 0
+	if not custom_orbital_slots:
+		orbital_slots = size + 1
+
+
+func used_slots(slot_type: String) -> int:
+	var count: int = 0
+	for building: BuildingInstance in buildings:
+		if building.slot_type == slot_type:
+			count += 1
+	return count
+
+
+func add_stockpile(resource_id: String, amount: int) -> void:
+	if resource_id.is_empty() or amount < 0:
+		return
+	stockpile[resource_id] = get_stockpile(resource_id) + amount
+
+
+func consume_stockpile(resource_id: String, amount: int) -> bool:
+	if amount < 0:
+		return false
+	var available: int = get_stockpile(resource_id)
+	if available < amount:
+		return false
+	if stockpile.has(resource_id) or amount > 0:
+		stockpile[resource_id] = available - amount
+	return true
+
+
+func get_stockpile(resource_id: String) -> int:
+	return int(stockpile.get(resource_id, 0))
 
 
 func to_dict() -> Dictionary:
@@ -35,6 +95,16 @@ func to_dict() -> Dictionary:
 	for key: Variant in res_keys:
 		sorted_deposits[str(key)] = int(deposits[key])
 
+	var sorted_stockpile: Dictionary = {}
+	var stock_keys: Array = stockpile.keys()
+	stock_keys.sort()
+	for key: Variant in stock_keys:
+		sorted_stockpile[str(key)] = int(stockpile[key])
+
+	var serialized_buildings: Array[Dictionary] = []
+	for building: BuildingInstance in buildings:
+		serialized_buildings.append(building.to_dict())
+
 	return {
 		"id": id,
 		"name": name,
@@ -43,4 +113,13 @@ func to_dict() -> Dictionary:
 		"planet_type": planet_type,
 		"size": size,
 		"deposits": sorted_deposits,
+		"owner_id": owner_id,
+		"planetary_slots": planetary_slots,
+		"orbital_slots": orbital_slots,
+		"stockpile": sorted_stockpile,
+		"buildings": serialized_buildings,
+		"energy_produced": energy_produced,
+		"energy_consumed": energy_consumed,
+		"custom_planetary_slots": custom_planetary_slots,
+		"custom_orbital_slots": custom_orbital_slots,
 	}
