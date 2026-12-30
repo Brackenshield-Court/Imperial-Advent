@@ -305,6 +305,11 @@ func _test_mid_jump_reroute(main: Control) -> void:
 		return
 
 	var fleet: Fleet = state.fleets[1]
+	# Refill the test fixture so this test isolates the mid-jump reroute controls.
+	for ship_id: int in fleet.ship_ids:
+		var ship: Ship = state.ships[ship_id] as Ship
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		ship.fuel = design.fuel_capacity
 	var dest_a: int = _find_multi_hop_target(engine, fleet.system_id, 2)
 	_check(dest_a != -1, "Should find multi-hop dest_a for reroute test")
 	if dest_a == -1:

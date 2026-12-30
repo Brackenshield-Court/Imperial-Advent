@@ -243,7 +243,7 @@ func _test_default_game() -> void:
 	_check(home != null, "Default game needs a home planet")
 	_check(_fuel(starter) == 40, "Default starter scout must have 40 fuel")
 	if home != null:
-		_check(home.get_stockpile("fuel") == 40, "Default home planet must have 40 fuel")
+		_check(home.get_stockpile("fuel") == 80, "Default home planet must inherit 80 fuel from the sandbox")
 	_check(state.tick == 0 and state.event_log.is_empty(), "Starter fuel must exist before play")
 	var engine: SimulationEngine = SimulationEngine.new(state)
 	_check(state.to_dict().get("next_ship_id") == 2 and state.to_dict().get("next_fleet_id") == 2, "set_state must advance counters past starter ids")

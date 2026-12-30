@@ -260,9 +260,8 @@ Items 1–5 are **design spec MVP defaults, flagged for project-owner review aft
    - The default home planet's solar array supplies 6 energy. A shipyard alongside a titanium mine uses 5 energy, leaving little spare power for other buildings.
 
 2. **Starting fuel — MVP default, review after Slice 8**
-   - In `NewGameSetup.create_default_game()`, the starter scout begins with a full tank of 40 fuel, and the home planet receives a provisional **40 fuel**. This lets the scout fly and return before a Fuel Synthesizer exists.
-   - The legacy `create_sandbox()` retains its 80 fuel stockpile.
-   - Supersedes: the 80-fuel starting stockpile from Slice 5, for default games only.
+   - In `NewGameSetup.create_default_game()`, the starter scout begins with a full tank of 40 fuel.
+   - `create_default_game()` inherits the existing provisional **80 fuel** starter stockpile from `create_sandbox()`, introduced in Slice 5. This lets the scout fly and return before a Fuel Synthesizer exists.
 
 3. **Ship construction — MVP default, review after Slice 8**
    - `QueueShip` pays the full cost immediately from the local stockpile. Each planet builds one ship at a time in FIFO order, beginning on the same tick as the command. Additional shipyards provide redundancy but do not build in parallel.
