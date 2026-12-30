@@ -3,6 +3,59 @@ extends RefCounted
 ## Deterministic starter sandbox factory for playable sessions and tests.
 
 
+static func create_default_game(p_seed: int = 1, system_count: int = 30) -> WorldState:
+	var state: WorldState = create_sandbox(p_seed, system_count)
+	var starter: Ship = state.ships.get(1) as Ship
+	var previous: ShipDesign = null
+	if starter != null:
+		previous = state.ship_designs.get(starter.design_id) as ShipDesign
+		state.ship_designs.erase(starter.design_id)
+
+	var registered: Dictionary = register_test_ship_classes(state)
+	if starter != null:
+		if registered.has("TEST-scout"):
+			var scout_id: int = registered["TEST-scout"]
+			var scout: ShipDesign = state.ship_designs[scout_id] as ShipDesign
+			starter.design_id = scout_id
+			starter.current_hull = scout.max_hull
+		elif previous != null:
+			state.ship_designs[previous.id] = previous
+	return state
+
+
+static func register_test_ship_classes(state: WorldState) -> Dictionary:
+	if state == null:
+		push_error("NewGameSetup: cannot register ship classes without a world state")
+		return {}
+	var definitions: Dictionary = ContentLoader.load_ship_classes()
+	for required: String in ["TEST-scout", "TEST-hauler", "TEST-outpost", "TEST-colony"]:
+		if not definitions.has(required):
+			push_error("NewGameSetup: missing required ship class '%s'" % required)
+			return {}
+
+	var existing: Dictionary = {}
+	var design_ids: Array = state.ship_designs.keys()
+	design_ids.sort()
+	for design_key: Variant in design_ids:
+		var design: ShipDesign = state.ship_designs[design_key] as ShipDesign
+		if not design.class_id.is_empty() and not existing.has(design.class_id):
+			existing[design.class_id] = design.id
+
+	var result: Dictionary = {}
+	var class_ids: Array = definitions.keys()
+	class_ids.sort()
+	for class_key: Variant in class_ids:
+		var class_id: String = class_key
+		if existing.has(class_id):
+			result[class_id] = int(existing[class_id])
+			continue
+		var design_id: int = _next_id(state.ship_designs)
+		var definition: Dictionary = definitions[class_id] as Dictionary
+		state.ship_designs[design_id] = ShipDesign.from_class_def(design_id, definition)
+		result[class_id] = design_id
+	return result
+
+
 static func create_sandbox(p_seed: int = 1, system_count: int = 30) -> WorldState:
 	var state: WorldState = WorldState.new(p_seed)
 	GalaxyGenerator.generate(state, system_count)

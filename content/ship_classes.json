@@ -1,0 +1,8 @@
+{
+  "ship_classes": [
+    {"id":"TEST-scout","name":"TEST-scout","role":"scout","max_hull":60,"speed":1.5,"cargo_capacity":0,"fuel_capacity":40,"fuel_burn_per_jump":5,"build_cost":{"titanium":20,"tungsten":8,"hull_parts":1},"build_ticks":10,"unlocked_by":""},
+    {"id":"TEST-hauler","name":"TEST-hauler","role":"hauler","max_hull":100,"speed":1,"cargo_capacity":50,"fuel_capacity":48,"fuel_burn_per_jump":8,"build_cost":{"titanium":30,"tungsten":10,"hull_parts":2},"build_ticks":14,"unlocked_by":""},
+    {"id":"TEST-outpost","name":"TEST-outpost","role":"outpost","max_hull":120,"speed":0.9,"cargo_capacity":20,"fuel_capacity":40,"fuel_burn_per_jump":10,"build_cost":{"titanium":40,"tungsten":15,"hull_parts":3},"build_ticks":18,"unlocked_by":""},
+    {"id":"TEST-colony","name":"TEST-colony","role":"colony","max_hull":180,"speed":0.8,"cargo_capacity":40,"fuel_capacity":45,"fuel_burn_per_jump":15,"build_cost":{"titanium":60,"tungsten":25,"hull_parts":5},"build_ticks":24,"unlocked_by":""}
+  ]
+}

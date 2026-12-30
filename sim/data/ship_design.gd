@@ -7,6 +7,13 @@ var max_hull: float = 100.0
 var speed: float = 1.0
 var weapons: Array[String] = []
 var cargo_capacity: int = 0
+var class_id: String = ""
+var role: String = ""
+var fuel_capacity: int = 0
+var fuel_burn_per_jump: int = 0
+var build_cost: Dictionary = {}
+var build_ticks: int = 0
+var unlocked_by: String = ""
 
 
 func _init(
@@ -25,7 +32,39 @@ func _init(
 	cargo_capacity = p_cargo_capacity
 
 
+static func from_class_def(p_id: int, def: Dictionary) -> ShipDesign:
+	var weapons_empty: Array[String] = []
+	var cargo: int = int(def["cargo_capacity"])
+	var design: ShipDesign = ShipDesign.new(
+		p_id,
+		str(def["name"]),
+		float(def["max_hull"]),
+		float(def["speed"]),
+		weapons_empty,
+		cargo
+	)
+	design.class_id = str(def["id"])
+	design.role = str(def["role"])
+	design.fuel_capacity = int(def["fuel_capacity"])
+	design.fuel_burn_per_jump = int(def["fuel_burn_per_jump"])
+	var costs: Dictionary = def["build_cost"]
+	for key: Variant in costs:
+		design.build_cost[str(key)] = int(costs[key])
+	design.build_ticks = int(def["build_ticks"])
+	design.unlocked_by = str(def["unlocked_by"])
+	return design
+
+
+func max_jumps() -> int:
+	return int(fuel_capacity / fuel_burn_per_jump) if fuel_burn_per_jump > 0 else 0
+
+
 func to_dict() -> Dictionary:
+	var cost_keys: Array = build_cost.keys()
+	cost_keys.sort()
+	var sorted_cost: Dictionary = {}
+	for key: Variant in cost_keys:
+		sorted_cost[key] = int(build_cost[key])
 	return {
 		"id": id,
 		"name": name,
@@ -33,4 +72,11 @@ func to_dict() -> Dictionary:
 		"speed": speed,
 		"weapons": weapons.duplicate(),
 		"cargo_capacity": cargo_capacity,
+		"class_id": class_id,
+		"role": role,
+		"fuel_capacity": fuel_capacity,
+		"fuel_burn_per_jump": fuel_burn_per_jump,
+		"build_cost": sorted_cost,
+		"build_ticks": build_ticks,
+		"unlocked_by": unlocked_by,
 	}
