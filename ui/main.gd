@@ -279,10 +279,28 @@ func is_planet_deposits_visible(system_id: int) -> bool:
 	return debug_reveal_all or system_id == state.home_system_id
 
 
+func _sync_selected_planet_to_system(system_id: int) -> void:
+	if state == null or not state.systems.has(system_id):
+		selected_planet_id = -1
+		return
+	var sys: StarSystem = state.systems[system_id]
+	if sys.planet_ids.is_empty():
+		selected_planet_id = -1
+	elif not sys.planet_ids.has(selected_planet_id):
+		selected_planet_id = sys.planet_ids[0]
+
+
 func set_debug_reveal_all(enabled: bool) -> void:
 	debug_reveal_all = enabled
 	if _reveal_toggle != null and _reveal_toggle.button_pressed != enabled:
 		_reveal_toggle.button_pressed = enabled
+	if not enabled and state != null:
+		var visible_ids: Array[int] = get_visible_system_ids()
+		if not visible_ids.has(selected_system_id):
+			selected_system_id = state.home_system_id
+			_sync_selected_planet_to_system(selected_system_id)
+			if active_view == "system" or active_view == "planet":
+				active_view = "galaxy"
 	_refresh_ui()
 
 
@@ -290,7 +308,7 @@ func set_paused(is_paused: bool) -> void:
 	paused = is_paused
 	if paused:
 		_tick_accumulator = 0.0
-	_refresh_time_controls()
+	_refresh_ui()
 
 
 func set_speed_multiplier(mult: int) -> void:
@@ -334,6 +352,7 @@ func open_planet(planet_id: int) -> void:
 
 func _on_galaxy_system_selected(system_id: int) -> void:
 	selected_system_id = system_id
+	_sync_selected_planet_to_system(system_id)
 	_refresh_ui()
 
 

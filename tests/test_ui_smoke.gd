@@ -146,6 +146,27 @@ func _test_debug_reveal_toggle(main: Control) -> void:
 		"Toggling Debug: Reveal Galaxy back to true should reveal all 30 systems, got %d" % all_ids.size()
 	)
 
+	# Verify toggling Reveal off while viewing a distant system snaps back to home and Galaxy view.
+	var distant_sys_id: int = -1
+	for sys_id: int in all_ids:
+		if not restricted_ids.has(sys_id):
+			distant_sys_id = sys_id
+			break
+	_check(distant_sys_id != -1, "Should find a distant system outside the local neighborhood")
+	if distant_sys_id != -1:
+		main.call("open_system", distant_sys_id)
+		_check(int(main.get("selected_system_id")) == distant_sys_id, "Should open distant system while revealed")
+		main.call("set_debug_reveal_all", false)
+		_check(
+			int(main.get("selected_system_id")) == state.home_system_id,
+			"Toggling Reveal off from a distant system should snap selection to home_system_id"
+		)
+		_check(
+			str(main.get("active_view")) == "galaxy",
+			"Toggling Reveal off from a distant system view should return active_view to 'galaxy'"
+		)
+		main.call("set_debug_reveal_all", true)
+
 
 func _test_view_navigation(main: Control) -> void:
 	var state: WorldState = main.get("state") as WorldState
