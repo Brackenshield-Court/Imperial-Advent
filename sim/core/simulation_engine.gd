@@ -10,6 +10,8 @@ var _economy: EconomySystem = EconomySystem.new()
 var _owned_planet_ids: Dictionary = {}
 var _auto_hauler_fleet_ids: Dictionary = {}
 var _hauling: HaulingSystem = HaulingSystem.new()
+var _surveying_fleet_ids: Dictionary = {}
+var _exploration: ExplorationSystem = ExplorationSystem.new()
 
 
 func _init(p_state: WorldState) -> void:
@@ -28,6 +30,19 @@ func set_state(p_state: WorldState) -> void:
 	_rebuild_active_fleets()
 	_rebuild_active_planets()
 	_rebuild_hauling_indexes()
+	_rebuild_surveying_fleets()
+
+
+func _rebuild_surveying_fleets() -> void:
+	_surveying_fleet_ids.clear()
+	if state == null:
+		return
+	var fleet_ids: Array = state.fleets.keys()
+	fleet_ids.sort()
+	for key: Variant in fleet_ids:
+		var fleet: Fleet = state.fleets[key] as Fleet
+		if fleet.survey_ticks_remaining > 0 and not fleet.in_transit:
+			_surveying_fleet_ids[fleet.id] = true
 
 
 func clear_route_cache() -> void:
@@ -154,6 +169,14 @@ func enqueue_queue_ship(p_target_tick: int, p_planet_id: int, p_ship_class_id: S
 	return cmd
 
 
+func enqueue_survey_system(p_target_tick: int, p_fleet_id: int) -> Command:
+	var seq: int = state.next_sequence_number
+	state.next_sequence_number += 1
+	var cmd: Command = Command.survey_system(p_target_tick, seq, p_fleet_id)
+	state.command_queue.append(cmd)
+	return cmd
+
+
 func enqueue_command(p_command: Command) -> void:
 	if p_command.sequence_number <= 0:
 		p_command.sequence_number = state.next_sequence_number
@@ -192,16 +215,34 @@ func step() -> Array[SimEvent]:
 			cmd_event = _economy.apply_set_building_recipe(state, cmd)
 		elif cmd.command_type == Command.TYPE_QUEUE_SHIP:
 			cmd_event = _economy.apply_queue_ship(state, cmd, _active_planet_ids)
+		elif cmd.command_type == Command.TYPE_SURVEY_SYSTEM:
+			cmd_event = ExplorationSystem.apply_survey_system(state, cmd, _surveying_fleet_ids)
 		elif HaulingSystem.is_hauling_command(cmd.command_type):
 			cmd_event = _hauling.apply_command(state, cmd, route_finder, _auto_hauler_fleet_ids)
 		else:
 			cmd_event = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids, _idle_fleet_ids)
+			if cmd.command_type == Command.TYPE_MOVE_FLEET and cmd_event.event_type != SimEvent.TYPE_ORDER_REJECTED:
+				var moved_id: int = int(cmd.payload.get("fleet_id", -1))
+				if state.fleets.has(moved_id):
+					var moved: Fleet = state.fleets[moved_id] as Fleet
+					if moved.survey_ticks_remaining > 0:
+						ExplorationSystem.cancel_survey(moved, _surveying_fleet_ids)
 		tick_events.append(cmd_event)
 
 	# Phase 2: Movement resolution (visits only active moving fleets)
 	var movement_events: Array[SimEvent] = MovementSystem.step(state, _active_fleet_ids, _idle_fleet_ids)
 	for ev: SimEvent in movement_events:
 		tick_events.append(ev)
+		if ev.event_type == SimEvent.TYPE_FLEET_ARRIVED:
+			var arrival_events: Array[SimEvent] = []
+			ExplorationSystem.on_fleet_arrived(
+				state, int(ev.data.get("system_id", -1)), arrival_events, int(ev.data.get("fleet_id", -1))
+			)
+			tick_events.append_array(arrival_events)
+
+	# Exploration phase: advances only fleets currently surveying.
+	var exploration_events: Array[SimEvent] = _exploration.step(state, _surveying_fleet_ids)
+	tick_events.append_array(exploration_events)
 
 	# Phase 3: Planetary economy (visits only active planet IDs)
 	var economy_events: Array[SimEvent] = _economy.step(

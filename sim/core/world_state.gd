@@ -21,6 +21,9 @@ var next_construction_id: int = 1
 var next_ship_id: int = 1
 var next_fleet_id: int = 1
 var next_ship_construction_id: int = 1
+
+## Empire knowledge: system_id (int) -> "unknown" | "known" | "explored" | "surveyed".
+var system_knowledge: Dictionary = {}
 var event_log: Array[SimEvent] = []
 
 
@@ -47,6 +50,10 @@ func sync_ship_ids() -> void:
 func sync_planet_ship_construction_ids(planet: Planet) -> void:
 	for item: ShipConstructionItem in planet.ship_queue:
 		next_ship_construction_id = maxi(next_ship_construction_id, item.id + 1)
+
+
+func get_system_knowledge(system_id: int) -> String:
+	return str(system_knowledge.get(system_id, "unknown"))
 
 
 func _serialize_registry(registry: Dictionary) -> Dictionary:
@@ -88,4 +95,14 @@ func to_dict() -> Dictionary:
 		"next_fleet_id": next_fleet_id,
 		"next_ship_construction_id": next_ship_construction_id,
 		"event_log": serialized_events,
+		"system_knowledge": _serialize_knowledge(),
 	}
+
+
+func _serialize_knowledge() -> Dictionary:
+	var result: Dictionary = {}
+	var keys: Array = system_knowledge.keys()
+	keys.sort()
+	for key: Variant in keys:
+		result[str(key)] = str(system_knowledge[key])
+	return result

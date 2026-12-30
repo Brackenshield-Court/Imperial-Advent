@@ -11,6 +11,7 @@ const TYPE_HAUL_ASSIGN: String = "HaulAssign"
 const TYPE_HAUL_LOAD: String = "HaulLoad"
 const TYPE_HAUL_UNLOAD: String = "HaulUnload"
 const TYPE_QUEUE_SHIP: String = "QueueShip"
+const TYPE_SURVEY_SYSTEM: String = "SurveySystem"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -189,6 +190,16 @@ static func queue_ship(
 	return Command.new(p_target_tick, p_sequence_number, TYPE_QUEUE_SHIP, {
 		"planet_id": p_planet_id,
 		"ship_class_id": p_ship_class_id,
+	})
+
+
+static func survey_system(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SURVEY_SYSTEM, {
+		"fleet_id": p_fleet_id,
 	})
 
 

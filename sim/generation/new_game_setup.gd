@@ -22,6 +22,7 @@ static func create_default_game(p_seed: int = 1, system_count: int = 30) -> Worl
 		elif previous != null:
 			state.ship_designs[previous.id] = previous
 	state.sync_ship_ids()
+	ExplorationSystem.initialize_starting_knowledge(state, state.home_system_id)
 	return state
 
 
