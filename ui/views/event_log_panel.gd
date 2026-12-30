@@ -1,0 +1,129 @@
+class_name EventLogPanel
+extends VBoxContainer
+## Displays WorldState.event_log with a non-destructive UI filter for pass-through events.
+
+var show_pass_through: bool = true
+
+var _filter_checkbox: CheckBox
+var _log_list: ItemList
+var _displayed_entries: Array[String] = []
+var _last_state: WorldState = null
+
+
+func _init() -> void:
+	name = "EventLogPanel"
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var header_bar: HBoxContainer = HBoxContainer.new()
+	header_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(header_bar)
+
+	var title: Label = Label.new()
+	title.text = "Event Log"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_bar.add_child(title)
+
+	_filter_checkbox = CheckBox.new()
+	_filter_checkbox.text = "Show pass-through events"
+	_filter_checkbox.button_pressed = show_pass_through
+	_filter_checkbox.toggled.connect(_on_filter_toggled)
+	header_bar.add_child(_filter_checkbox)
+
+	_log_list = ItemList.new()
+	_log_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_log_list)
+
+
+func set_show_pass_through(enabled: bool) -> void:
+	show_pass_through = enabled
+	if _filter_checkbox.button_pressed != enabled:
+		_filter_checkbox.button_pressed = enabled
+	if _last_state != null:
+		refresh(_last_state)
+
+
+func get_displayed_entries() -> Array[String]:
+	return _displayed_entries.duplicate()
+
+
+func refresh(state: WorldState) -> void:
+	_last_state = state
+	_displayed_entries.clear()
+	_log_list.clear()
+
+	# Display newest-first so latest events are immediately visible without scrolling.
+	for i: int in range(state.event_log.size() - 1, -1, -1):
+		var ev: SimEvent = state.event_log[i]
+		if not show_pass_through and ev.event_type == SimEvent.TYPE_FLEET_PASSED_THROUGH:
+			continue
+		var line: String = _format_event(state, ev)
+		_displayed_entries.append(line)
+		_log_list.add_item(line)
+
+
+func _format_event(state: WorldState, ev: SimEvent) -> String:
+	var d: Dictionary = ev.data
+	if ev.event_type == SimEvent.TYPE_FLEET_DEPARTED:
+		var f_id: int = int(d.get("fleet_id", -1))
+		var from_id: int = int(d.get("from_system_id", -1))
+		var to_id: int = int(d.get("to_system_id", -1))
+		var arrival: int = int(d.get("arrival_tick", -1))
+		return "[Tick %d] %s: Fleet %d (%s -> %s, arrives tick %d)" % [
+			ev.tick,
+			ev.event_type,
+			f_id,
+			_sys_name(state, from_id),
+			_sys_name(state, to_id),
+			arrival,
+		]
+	if ev.event_type == SimEvent.TYPE_FLEET_PASSED_THROUGH:
+		var f_id: int = int(d.get("fleet_id", -1))
+		var sys_id: int = int(d.get("system_id", -1))
+		var next_id: int = int(d.get("next_system_id", -1))
+		var arrival: int = int(d.get("arrival_tick", -1))
+		return "[Tick %d] %s: Fleet %d passed %s -> %s (arrives tick %d)" % [
+			ev.tick,
+			ev.event_type,
+			f_id,
+			_sys_name(state, sys_id),
+			_sys_name(state, next_id),
+			arrival,
+		]
+	if ev.event_type == SimEvent.TYPE_FLEET_ARRIVED:
+		var f_id: int = int(d.get("fleet_id", -1))
+		var sys_id: int = int(d.get("system_id", -1))
+		return "[Tick %d] %s: Fleet %d arrived at %s" % [
+			ev.tick,
+			ev.event_type,
+			f_id,
+			_sys_name(state, sys_id),
+		]
+	if ev.event_type == SimEvent.TYPE_FLEET_REDIRECTED:
+		var f_id: int = int(d.get("fleet_id", -1))
+		var after_id: int = int(d.get("after_system_id", -1))
+		var dest_id: int = int(d.get("destination_system_id", -1))
+		return "[Tick %d] %s: Fleet %d rerouted after %s -> %s" % [
+			ev.tick,
+			ev.event_type,
+			f_id,
+			_sys_name(state, after_id),
+			_sys_name(state, dest_id),
+		]
+	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
+		var reason: String = str(d.get("reason", "Unknown reason"))
+		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]
+	return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, str(d)]
+
+
+func _sys_name(state: WorldState, sys_id: int) -> String:
+	if state.systems.has(sys_id):
+		return (state.systems[sys_id] as StarSystem).name
+	return "System %d" % sys_id
+
+
+func _on_filter_toggled(pressed: bool) -> void:
+	show_pass_through = pressed
+	if _last_state != null:
+		refresh(_last_state)

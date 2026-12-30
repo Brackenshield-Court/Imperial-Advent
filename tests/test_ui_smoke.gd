@@ -6,10 +6,56 @@ extends SceneTree
 const MAIN_SCENE_PATH: String = "res://ui/main.tscn"
 
 var failures: Array[String] = []
+var _main: Control = null
+var _done: bool = false
 
 
 func _initialize() -> void:
-	_run_tests()
+	var configured_main: String = str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	_check(
+		configured_main == MAIN_SCENE_PATH,
+		"Expected application/run/main_scene='%s', got '%s'" % [MAIN_SCENE_PATH, configured_main]
+	)
+
+	if not ResourceLoader.exists(MAIN_SCENE_PATH):
+		failures.append("Main scene does not exist: %s" % MAIN_SCENE_PATH)
+		_finish()
+		return
+
+	var packed: PackedScene = load(MAIN_SCENE_PATH) as PackedScene
+	if packed == null:
+		failures.append("Failed to load PackedScene: %s" % MAIN_SCENE_PATH)
+		_finish()
+		return
+
+	_main = packed.instantiate() as Control
+	if _main == null:
+		failures.append("Main scene root is not a Control")
+		_finish()
+		return
+
+	root.add_child(_main)
+
+
+func _process(_delta: float) -> bool:
+	if _done:
+		return true
+	_done = true
+	if _main != null:
+		_test_initial_state(_main)
+		_test_debug_reveal_toggle(_main)
+		_test_view_navigation(_main)
+		_test_multi_hop_order_and_event_log(_main)
+		_test_mid_jump_reroute(_main)
+		root.remove_child(_main)
+		_main.free()
+		_main = null
+	_finish()
+	return true
+
+
+func _finish() -> void:
+	_done = true
 	for f: String in failures:
 		printerr("FAILURE: %s" % f)
 	print("PASS" if failures.is_empty() else "FAIL")
@@ -19,39 +65,6 @@ func _initialize() -> void:
 func _check(condition: bool, message: String) -> void:
 	if not condition:
 		failures.append(message)
-
-
-func _run_tests() -> void:
-	var configured_main: String = str(ProjectSettings.get_setting("application/run/main_scene", ""))
-	_check(
-		configured_main == MAIN_SCENE_PATH,
-		"Expected application/run/main_scene='%s', got '%s'" % [MAIN_SCENE_PATH, configured_main]
-	)
-
-	if not ResourceLoader.exists(MAIN_SCENE_PATH):
-		failures.append("Main scene does not exist: %s" % MAIN_SCENE_PATH)
-		return
-
-	var packed: PackedScene = load(MAIN_SCENE_PATH) as PackedScene
-	if packed == null:
-		failures.append("Failed to load PackedScene: %s" % MAIN_SCENE_PATH)
-		return
-
-	var main: Control = packed.instantiate() as Control
-	if main == null:
-		failures.append("Main scene root is not a Control")
-		return
-
-	root.add_child(main)
-
-	_test_initial_state(main)
-	_test_debug_reveal_toggle(main)
-	_test_view_navigation(main)
-	_test_multi_hop_order_and_event_log(main)
-	_test_mid_jump_reroute(main)
-
-	root.remove_child(main)
-	main.free()
 
 
 func _test_initial_state(main: Control) -> void:

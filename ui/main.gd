@@ -1,0 +1,420 @@
+class_name MainUI
+extends Control
+## Root text UI shell for Imperial Advent (Slice 4).
+## Drives fixed simulation ticks from _process(delta) via a rate-independent
+## accumulator, reads WorldState directly for display, and mutates state only
+## through SimulationEngine commands.
+
+# Pre-launch testing default: reveals the full galaxy on startup until Slice 8
+# replaces this temporary UI projection with real sim/ empire knowledge.
+# IMPORTANT: Set to false before launch if this debug toggle is still present.
+const DEFAULT_DEBUG_REVEAL_ALL: bool = true
+const DEFAULT_SANDBOX_SEED: int = 1
+const DEFAULT_SYSTEM_COUNT: int = 30
+const MAX_TICKS_PER_FRAME: int = 5
+
+var state: WorldState
+var engine: SimulationEngine
+
+var selected_system_id: int = -1
+var selected_planet_id: int = -1
+var selected_fleet_id: int = 1
+var active_view: String = "galaxy"
+
+var paused: bool = true
+var speed_multiplier: int = 1
+var _tick_accumulator: float = 0.0
+var debug_reveal_all: bool = DEFAULT_DEBUG_REVEAL_ALL
+
+var galaxy_view: GalaxyView
+var system_view: SystemView
+var planet_view: PlanetView
+var fleet_panel: FleetPanel
+var event_log_panel: EventLogPanel
+
+var _clock_label: Label
+var _seed_label: Label
+var _breadcrumb_label: Label
+var _reveal_toggle: CheckButton
+var _pause_button: Button
+var _speed_buttons: Dictionary = {}
+var _view_buttons: Dictionary = {}
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	state = NewGameSetup.create_sandbox(DEFAULT_SANDBOX_SEED, DEFAULT_SYSTEM_COUNT)
+	engine = SimulationEngine.new(state)
+	selected_system_id = state.home_system_id
+	if state.systems.has(selected_system_id):
+		var home_sys: StarSystem = state.systems[selected_system_id]
+		if not home_sys.planet_ids.is_empty():
+			selected_planet_id = home_sys.planet_ids[0]
+
+	_build_ui()
+	_refresh_ui()
+
+
+func _process(delta: float) -> void:
+	if paused or engine == null:
+		return
+
+	_tick_accumulator += delta * float(speed_multiplier)
+	var steps: int = 0
+	while _tick_accumulator >= 1.0 and steps < MAX_TICKS_PER_FRAME:
+		_tick_accumulator -= 1.0
+		engine.step()
+		steps += 1
+
+	# Prevent runaway backlog if a frame stalls longer than MAX_TICKS_PER_FRAME.
+	if _tick_accumulator >= float(MAX_TICKS_PER_FRAME):
+		_tick_accumulator = 0.0
+
+	if steps > 0:
+		_refresh_ui()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var key_ev: InputEventKey = event as InputEventKey
+		if key_ev.pressed and not key_ev.echo and key_ev.keycode == KEY_SPACE:
+			set_paused(not paused)
+			get_viewport().set_input_as_handled()
+
+
+func _build_ui() -> void:
+	var root_margin: MarginContainer = MarginContainer.new()
+	root_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root_margin.add_theme_constant_override("margin_left", 8)
+	root_margin.add_theme_constant_override("margin_right", 8)
+	root_margin.add_theme_constant_override("margin_top", 8)
+	root_margin.add_theme_constant_override("margin_bottom", 8)
+	add_child(root_margin)
+
+	var main_vbox: VBoxContainer = VBoxContainer.new()
+	main_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_margin.add_child(main_vbox)
+
+	_build_top_bar(main_vbox)
+
+	var vertical_split: VSplitContainer = VSplitContainer.new()
+	vertical_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vertical_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vertical_split.split_offset = 420
+	main_vbox.add_child(vertical_split)
+
+	var middle_split: HSplitContainer = HSplitContainer.new()
+	middle_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_split.split_offset = 680
+	vertical_split.add_child(middle_split)
+
+	var view_container: PanelContainer = PanelContainer.new()
+	view_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_split.add_child(view_container)
+
+	var view_stack: MarginContainer = MarginContainer.new()
+	view_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view_container.add_child(view_stack)
+
+	galaxy_view = GalaxyView.new()
+	galaxy_view.system_selected.connect(_on_galaxy_system_selected)
+	galaxy_view.open_system_requested.connect(open_system)
+	view_stack.add_child(galaxy_view)
+
+	system_view = SystemView.new()
+	system_view.open_system_requested.connect(open_system)
+	system_view.open_planet_requested.connect(open_planet)
+	system_view.back_to_galaxy_requested.connect(show_galaxy_view)
+	view_stack.add_child(system_view)
+
+	planet_view = PlanetView.new()
+	planet_view.open_system_requested.connect(open_system)
+	view_stack.add_child(planet_view)
+
+	var right_panel: PanelContainer = PanelContainer.new()
+	right_panel.custom_minimum_size = Vector2(300, 0)
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_split.add_child(right_panel)
+
+	fleet_panel = FleetPanel.new()
+	fleet_panel.fleet_selected.connect(_on_fleet_selected)
+	fleet_panel.move_order_requested.connect(_on_move_order_requested)
+	right_panel.add_child(fleet_panel)
+
+	var bottom_panel: PanelContainer = PanelContainer.new()
+	bottom_panel.custom_minimum_size = Vector2(0, 140)
+	bottom_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vertical_split.add_child(bottom_panel)
+
+	event_log_panel = EventLogPanel.new()
+	bottom_panel.add_child(event_log_panel)
+
+
+func _build_top_bar(parent: VBoxContainer) -> void:
+	var bar_vbox: VBoxContainer = VBoxContainer.new()
+	bar_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(bar_vbox)
+
+	var row1: HBoxContainer = HBoxContainer.new()
+	row1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_vbox.add_child(row1)
+
+	_clock_label = Label.new()
+	_clock_label.text = "Tick 0 (Day 1, 00:00)"
+	row1.add_child(_clock_label)
+
+	_pause_button = Button.new()
+	_pause_button.text = "Pause"
+	_pause_button.toggle_mode = true
+	_pause_button.button_pressed = paused
+	_pause_button.pressed.connect(func() -> void: set_paused(not paused))
+	row1.add_child(_pause_button)
+
+	for speed: int in [1, 2, 5, 10]:
+		var speed_btn: Button = Button.new()
+		speed_btn.text = "%dx" % speed
+		speed_btn.toggle_mode = true
+		speed_btn.button_pressed = (speed == speed_multiplier)
+		speed_btn.pressed.connect(func() -> void: set_speed_multiplier(speed))
+		row1.add_child(speed_btn)
+		_speed_buttons[speed] = speed_btn
+
+	var step_btn: Button = Button.new()
+	step_btn.text = "+1 Tick"
+	step_btn.pressed.connect(step_single_tick)
+	row1.add_child(step_btn)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row1.add_child(spacer)
+
+	_seed_label = Label.new()
+	_seed_label.text = "Seed: %d" % state.seed
+	row1.add_child(_seed_label)
+
+	_reveal_toggle = CheckButton.new()
+	_reveal_toggle.text = "Debug: Reveal Galaxy"
+	_reveal_toggle.button_pressed = debug_reveal_all
+	_reveal_toggle.toggled.connect(set_debug_reveal_all)
+	row1.add_child(_reveal_toggle)
+
+	var row2: HBoxContainer = HBoxContainer.new()
+	row2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_vbox.add_child(row2)
+
+	var galaxy_btn: Button = Button.new()
+	galaxy_btn.text = "Galaxy"
+	galaxy_btn.toggle_mode = true
+	galaxy_btn.pressed.connect(show_galaxy_view)
+	row2.add_child(galaxy_btn)
+	_view_buttons["galaxy"] = galaxy_btn
+
+	var system_btn: Button = Button.new()
+	system_btn.text = "System"
+	system_btn.toggle_mode = true
+	system_btn.pressed.connect(func() -> void: open_system(selected_system_id))
+	row2.add_child(system_btn)
+	_view_buttons["system"] = system_btn
+
+	var planet_btn: Button = Button.new()
+	planet_btn.text = "Planet"
+	planet_btn.toggle_mode = true
+	planet_btn.pressed.connect(func() -> void: open_planet(selected_planet_id))
+	row2.add_child(planet_btn)
+	_view_buttons["planet"] = planet_btn
+
+	_breadcrumb_label = Label.new()
+	_breadcrumb_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row2.add_child(_breadcrumb_label)
+
+
+## Temporary read-only visibility projection until Slice 8 adds sim/ empire knowledge.
+func get_visible_system_ids() -> Array[int]:
+	var out: Array[int] = []
+	if state == null:
+		return out
+
+	if debug_reveal_all:
+		var all_keys: Array = state.systems.keys()
+		all_keys.sort()
+		for raw_id: Variant in all_keys:
+			out.append(int(raw_id))
+		return out
+
+	var visible_set: Dictionary = {}
+	_add_system_and_neighbors(state.home_system_id, visible_set)
+	for fleet_key: Variant in state.fleets.keys():
+		var fleet: Fleet = state.fleets[fleet_key]
+		_add_system_and_neighbors(fleet.system_id, visible_set)
+
+	var keys: Array = visible_set.keys()
+	keys.sort()
+	for raw_id: Variant in keys:
+		out.append(int(raw_id))
+	return out
+
+
+func _add_system_and_neighbors(sys_id: int, visible_set: Dictionary) -> void:
+	if not state.systems.has(sys_id):
+		return
+	visible_set[sys_id] = true
+	var sys: StarSystem = state.systems[sys_id]
+	for lane_id: int in sys.lane_ids:
+		if not state.lanes.has(lane_id):
+			continue
+		var lane: Lane = state.lanes[lane_id]
+		var other_id: int = lane.other_system(sys_id)
+		if other_id != -1 and state.systems.has(other_id):
+			visible_set[other_id] = true
+
+
+func is_planet_deposits_visible(system_id: int) -> bool:
+	return debug_reveal_all or system_id == state.home_system_id
+
+
+func set_debug_reveal_all(enabled: bool) -> void:
+	debug_reveal_all = enabled
+	if _reveal_toggle != null and _reveal_toggle.button_pressed != enabled:
+		_reveal_toggle.button_pressed = enabled
+	_refresh_ui()
+
+
+func set_paused(is_paused: bool) -> void:
+	paused = is_paused
+	if paused:
+		_tick_accumulator = 0.0
+	_refresh_time_controls()
+
+
+func set_speed_multiplier(mult: int) -> void:
+	speed_multiplier = maxi(1, mult)
+	_refresh_time_controls()
+
+
+func step_single_tick() -> void:
+	if engine == null:
+		return
+	engine.step()
+	_refresh_ui()
+
+
+func show_galaxy_view() -> void:
+	active_view = "galaxy"
+	_refresh_ui()
+
+
+func open_system(system_id: int) -> void:
+	if state.systems.has(system_id):
+		selected_system_id = system_id
+		var sys: StarSystem = state.systems[system_id]
+		if not sys.planet_ids.is_empty():
+			if not sys.planet_ids.has(selected_planet_id):
+				selected_planet_id = sys.planet_ids[0]
+		else:
+			selected_planet_id = -1
+	active_view = "system"
+	_refresh_ui()
+
+
+func open_planet(planet_id: int) -> void:
+	if state.planets.has(planet_id):
+		selected_planet_id = planet_id
+		var planet: Planet = state.planets[planet_id]
+		selected_system_id = planet.system_id
+	active_view = "planet"
+	_refresh_ui()
+
+
+func _on_galaxy_system_selected(system_id: int) -> void:
+	selected_system_id = system_id
+	_refresh_ui()
+
+
+func _on_fleet_selected(fleet_id: int) -> void:
+	selected_fleet_id = fleet_id
+	_refresh_ui()
+
+
+func _on_move_order_requested(fleet_id: int, destination_system_id: int) -> void:
+	if engine == null:
+		return
+	engine.enqueue_move_fleet(state.tick, fleet_id, destination_system_id)
+	_refresh_ui()
+	if paused:
+		fleet_panel.show_queued_hint(state.tick)
+
+
+func _refresh_time_controls() -> void:
+	if _pause_button != null:
+		_pause_button.button_pressed = paused
+		_pause_button.text = "Paused" if paused else "Pause"
+	for speed_key: Variant in _speed_buttons.keys():
+		var speed: int = int(speed_key)
+		var btn: Button = _speed_buttons[speed_key] as Button
+		btn.button_pressed = (speed == speed_multiplier)
+
+
+func _refresh_ui() -> void:
+	if state == null or engine == null:
+		return
+
+	var day: int = (state.tick / 24) + 1
+	var hour: int = state.tick % 24
+	_clock_label.text = "Tick %d (Day %d, %02d:00)" % [state.tick, day, hour]
+	_seed_label.text = "Seed: %d" % state.seed
+	_refresh_time_controls()
+
+	var visible_ids: Array[int] = get_visible_system_ids()
+	var visible_set: Dictionary = {}
+	for sys_id: int in visible_ids:
+		visible_set[sys_id] = true
+
+	galaxy_view.visible = (active_view == "galaxy")
+	system_view.visible = (active_view == "system")
+	planet_view.visible = (active_view == "planet")
+
+	for view_key: Variant in _view_buttons.keys():
+		var btn: Button = _view_buttons[view_key] as Button
+		btn.button_pressed = (str(view_key) == active_view)
+
+	_update_breadcrumb()
+
+	if active_view == "galaxy":
+		galaxy_view.refresh(state, visible_ids, selected_system_id)
+	elif active_view == "system":
+		system_view.refresh(
+			state,
+			selected_system_id,
+			visible_set,
+			is_planet_deposits_visible(selected_system_id)
+		)
+	elif active_view == "planet":
+		var planet_sys_id: int = selected_system_id
+		if state.planets.has(selected_planet_id):
+			planet_sys_id = (state.planets[selected_planet_id] as Planet).system_id
+		planet_view.refresh(
+			state,
+			selected_planet_id,
+			is_planet_deposits_visible(planet_sys_id)
+		)
+
+	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused)
+	event_log_panel.refresh(state)
+
+
+func _update_breadcrumb() -> void:
+	var parts: Array[String] = ["Galaxy"]
+	if (active_view == "system" or active_view == "planet") and state.systems.has(selected_system_id):
+		var sys: StarSystem = state.systems[selected_system_id]
+		parts.append(sys.name)
+	if active_view == "planet" and state.planets.has(selected_planet_id):
+		var planet: Planet = state.planets[selected_planet_id]
+		parts.append(planet.name)
+	_breadcrumb_label.text = "  |  " + " > ".join(parts)

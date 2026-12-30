@@ -51,14 +51,14 @@ Add this roadmap and the current decisions to the repo, tighten the home-system 
 
 Done when the changes in `docs/slices/02b-cleanup.md` are merged and checks pass.
 
-### Slice 3: Pathfinding and multi-hop orders
+### Slice 3: Pathfinding and multi-hop orders (done)
 
 - Route with the lowest total `travel_ticks`, cached outside world state, with a deterministic tie-break. Log departure, final arrival, and separate pass-through events.
 - `MoveFleet` takes a destination system and follows the route. A new order received mid-jump takes effect after the current jump ends.
 
 Done when a fleet crosses several systems, a redirected fleet finishes its current jump before rerouting, and unreachable or invalid orders produce rejection events.
 
-### Slice 4: Text UI shell
+### Slice 4: Text UI shell (done)
 
 - Godot `Control` scenes with text menus: galaxy, system and planet views, time controls (pause and speeds), an event log, and fleet orders.
 - A debug toggle that reveals the whole galaxy until exploration exists.

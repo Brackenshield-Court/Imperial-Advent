@@ -104,3 +104,26 @@
    - Decided by the project owner, 2026-12-29.
    - A fleet given a new order mid-jump finishes its current jump, then follows the new route.
    - Supersedes: rejecting all orders while a fleet is in transit. Confirms Slice 2b decision 2.
+
+## Decisions of 2026-12-30 (Slice 4 text UI shell)
+
+1. **Starter sandbox setup (`sim/generation/new_game_setup.gd`)**
+   - Decided by the project owner, 2026-12-30.
+   - `NewGameSetup.create_sandbox(seed, system_count)` generates a 30-system galaxy and registers one starter `ShipDesign` (`TEST-scout`), one `Ship` (`ISS Pioneer`), and one `Fleet` (`1st Scout Flotilla`) in `home_system_id`, leaving `tick = 0` and empty command/event logs.
+   - Keeps `GalaxyGenerator.generate()` focused purely on geography and resources.
+
+2. **`Debug: Reveal Galaxy` temporary UI projection (pre-launch toggle)**
+   - Decided by the project owner, 2026-12-30.
+   - `DEFAULT_DEBUG_REVEAL_ALL` in `ui/main.gd` defaults to `true` for testing purposes, revealing all systems and planet deposits at startup while allowing the player to toggle it off to preview local-neighborhood visibility.
+   - **Pre-launch checklist:** Set `DEFAULT_DEBUG_REVEAL_ALL = false` before launch, or remove this temporary UI projection once Slice 8 implements real `sim/` empire knowledge and fog of war.
+   - No `explored` or `known` flags are added to `StarSystem`, `Planet`, or `WorldState` in Slice 4.
+
+3. **Frame-rate-independent tick loop and per-frame step cap**
+   - Decided by the project owner, 2026-12-30.
+   - `ui/main.gd` drives `SimulationEngine.step()` from `_process(delta)` using a float accumulator scaled by `speed_multiplier` (`1x`, `2x`, `5x`, `10x`), capped at `MAX_TICKS_PER_FRAME = 5` to prevent frame stalls, plus `Pause` (`Space`) and `+1 Tick` single-step controls.
+   - Simulation logic remains strictly fixed-tick and independent of frame rate.
+
+4. **UI refresh-on-change discipline**
+   - Decided by the project owner, 2026-12-30.
+   - UI panels (`GalaxyView`, `SystemView`, `PlanetView`, `FleetPanel`, `EventLogPanel`) refresh only when `state.tick` advances or a user action (selection, view switch, order, filter, toggle) occurs—never on idle `_process` frames.
+   - All gameplay mutations go through `SimulationEngine.enqueue_move_fleet(...)`; Event Log filtering (`Show pass-through events`) filters only the displayed list without mutating `WorldState.event_log`.

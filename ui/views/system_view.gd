@@ -1,0 +1,152 @@
+class_name SystemView
+extends VBoxContainer
+## Displays one star system: header, clickable hyperlanes, planets, and fleets.
+
+signal open_system_requested(system_id: int)
+signal open_planet_requested(planet_id: int)
+signal back_to_galaxy_requested()
+
+var _header_label: Label
+var _lanes_box: VBoxContainer
+var _planets_box: VBoxContainer
+var _fleets_label: Label
+
+
+func _init() -> void:
+	name = "SystemView"
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(top_row)
+
+	var back_btn: Button = Button.new()
+	back_btn.text = "< Galaxy"
+	back_btn.pressed.connect(func() -> void: back_to_galaxy_requested.emit())
+	top_row.add_child(back_btn)
+
+	_header_label = Label.new()
+	_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_header_label.text = "System View"
+	top_row.add_child(_header_label)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(scroll)
+
+	var body: VBoxContainer = VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(body)
+
+	var lanes_title: Label = Label.new()
+	lanes_title.text = "Connected Hyperlanes"
+	body.add_child(lanes_title)
+
+	_lanes_box = VBoxContainer.new()
+	body.add_child(_lanes_box)
+
+	var planets_title: Label = Label.new()
+	planets_title.text = "Planets"
+	body.add_child(planets_title)
+
+	_planets_box = VBoxContainer.new()
+	body.add_child(_planets_box)
+
+	var fleets_title: Label = Label.new()
+	fleets_title.text = "Fleets (Present / Arriving)"
+	body.add_child(fleets_title)
+
+	_fleets_label = Label.new()
+	_fleets_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(_fleets_label)
+
+
+func _clear_children(container: Node) -> void:
+	for child: Node in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+func refresh(
+	state: WorldState,
+	system_id: int,
+	visible_system_set: Dictionary,
+	deposits_visible: bool
+) -> void:
+	_clear_children(_lanes_box)
+	_clear_children(_planets_box)
+
+	if not state.systems.has(system_id):
+		_header_label.text = "No system selected"
+		_fleets_label.text = "None"
+		return
+
+	var sys: StarSystem = state.systems[system_id]
+	var home_badge: String = " [HOME]" if sys.id == state.home_system_id else ""
+	_header_label.text = "%s%s — ID %d — Pos (%.1f, %.1f)" % [
+		sys.name,
+		home_badge,
+		sys.id,
+		sys.position.x,
+		sys.position.y,
+	]
+
+	var sorted_lanes: Array[int] = sys.lane_ids.duplicate()
+	sorted_lanes.sort()
+	for lane_id: int in sorted_lanes:
+		if not state.lanes.has(lane_id):
+			continue
+		var lane: Lane = state.lanes[lane_id]
+		var other_id: int = lane.other_system(sys.id)
+		var btn: Button = Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if visible_system_set.has(other_id) and state.systems.has(other_id):
+			var other_sys: StarSystem = state.systems[other_id]
+			btn.text = "-> %s [%d] (%d ticks)" % [other_sys.name, other_sys.id, lane.travel_ticks]
+			btn.pressed.connect(func() -> void: open_system_requested.emit(other_id))
+		else:
+			btn.text = "-> Unrevealed System (%d ticks)" % lane.travel_ticks
+			btn.disabled = true
+		_lanes_box.add_child(btn)
+
+	var sorted_planets: Array[int] = sys.planet_ids.duplicate()
+	sorted_planets.sort()
+	for planet_id: int in sorted_planets:
+		if not state.planets.has(planet_id):
+			continue
+		var planet: Planet = state.planets[planet_id]
+		var dep_summary: String = ""
+		if deposits_visible:
+			dep_summary = "%d deposits" % planet.deposits.size()
+		else:
+			dep_summary = "deposits unrevealed"
+		var p_btn: Button = Button.new()
+		p_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		p_btn.text = "Orbit %d: %s — %s, size %d (%s)" % [
+			planet.orbit_index,
+			planet.name,
+			planet.planet_type,
+			planet.size,
+			dep_summary,
+		]
+		p_btn.pressed.connect(func() -> void: open_planet_requested.emit(planet_id))
+		_planets_box.add_child(p_btn)
+
+	if sorted_planets.is_empty():
+		var none_lbl: Label = Label.new()
+		none_lbl.text = "No planets in this system."
+		_planets_box.add_child(none_lbl)
+
+	var fleet_lines: Array[String] = []
+	var fleet_keys: Array = state.fleets.keys()
+	fleet_keys.sort()
+	for fleet_key: Variant in fleet_keys:
+		var fleet: Fleet = state.fleets[fleet_key]
+		if not fleet.in_transit and fleet.system_id == sys.id:
+			fleet_lines.append("%s (Stationed)" % fleet.name)
+		elif fleet.in_transit and fleet.destination_system_id == sys.id:
+			fleet_lines.append("%s (Arriving tick %d)" % [fleet.name, fleet.arrival_tick])
+
+	_fleets_label.text = "\n".join(fleet_lines) if not fleet_lines.is_empty() else "None"
