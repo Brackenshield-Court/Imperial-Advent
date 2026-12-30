@@ -89,7 +89,7 @@ Done when a planet builds a building, runs a two-step chain, and stalls cleanly 
 
 Done when the haulers move goods automatically between the two planets and the results have been played and reviewed.
 
-### Slice 7: Fixed ship classes
+### Slice 7: Fixed ship classes (done)
 
 - A few fixed test classes named `TEST-<role>` (`TEST-hauler`, `TEST-scout`, and so on), replacing the component designer for now.
 - Cover the four roles needed in the MVP: scout, hauler, outpost ship and colony ship. Each has a resource cost, cargo capacity where needed, fuel capacity and fuel burn.
@@ -172,6 +172,7 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Orbital slots:** Slice 5 defines provisional planetary and orbital buildings and slot counts. Pending project-owner review after Slice 8.
 - **Recipes:** Slice 6 adds five provisional recipes and hull parts as a design spec MVP default. Pending project-owner review after Slice 8; final recipes and quantities remain undecided.
 - **Automatic hauling:** Slice 6b uses provisional hauling, reservation, and prototype defaults. Pending project-owner review and manual playtesting after Slice 8.
+- **Fixed ship classes:** Slice 7 defines four provisional test ship classes and their costs, cargo, and fuel statistics. Pending project-owner review after Slice 8.
 - **Depletion:** deferred. Undecided whether deposits run out or decline.
 - **Armour:** whether to leave armour out until combat exists or give it another use.
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.
