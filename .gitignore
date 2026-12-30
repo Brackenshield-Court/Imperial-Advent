@@ -14,3 +14,6 @@ exports/
 Thumbs.db
 *.swp
 *~
+
+# Godot UID sidecars generated for test scripts
+tests/*.gd.uid

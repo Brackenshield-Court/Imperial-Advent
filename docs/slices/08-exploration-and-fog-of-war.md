@@ -14,7 +14,7 @@ Slices 1–7b built the galaxy, movement, text UI, economy, production chains, h
 
 Deliver empire knowledge, fog of war, and scouting/surveying so that:
 1. `WorldState` stores `system_knowledge: Dictionary` (`system_id -> "unknown" | "known" | "explored" | "surveyed"`), serialized deterministically in `to_dict()`, with helper `get_system_knowledge(system_id) -> String`.
-2. `NewGameSetup.create_default_game()` starts with the home system `"surveyed"`, its direct lane neighbors `"known"`, all other systems `"unknown"`, and one free `TEST-scout` fleet (`"Scout 1"`, full fuel) in the home system.
+2. `NewGameSetup.create_default_game()` starts with the home system `"surveyed"`, its direct lane neighbors `"known"`, all other systems `"unknown"`, and one free `TEST-scout` fleet (`"1st Scout Flotilla"`, full fuel) in the home system.
 3. Arriving in a system via `FleetArrived` upgrades that system to at least `"explored"` and all its direct lane neighbors to at least `"known"`, emitting `SystemDiscovered` / `SystemExplored` on transitions.
 4. `Command.TYPE_SURVEY_SYSTEM` orders an idle fleet containing a `role == "scout"` ship to survey its current system over `SURVEY_TICKS = 4` ticks (design spec MVP default), upgrading the system to `"surveyed"`, revealing planet deposits, and emitting `SystemSurveyed`.
 5. The UI reads `state.get_system_knowledge(system_id)` (with `Debug: Reveal Galaxy` still available as a debug override, kept defaulted to `true` per project-owner testing preference and clearly documented for pre-launch disable) so with Debug Reveal OFF, GalaxyView hides `"unknown"` systems, SystemView hides planets in `"known"` systems, and PlanetView hides deposits until `"surveyed"`.
@@ -55,7 +55,7 @@ Deliver empire knowledge, fog of war, and scouting/surveying so that:
   - For each `fleet_id` in sorted `surveying_fleet_ids`: decrement `fleet.survey_ticks_remaining`. When `<= 0`, remove from `surveying_fleet_ids`, upgrade `fleet.system_id` to `"surveyed"` (and ensure its neighbors are at least `"known"`), and emit `SimEvent.TYPE_SYSTEM_SURVEYED`.
 - `NewGameSetup.create_default_game()`:
   - Calls `ExplorationSystem.initialize_starting_knowledge(state, home_system_id)` (sets home system `"surveyed"`, direct lane neighbors `"known"`).
-  - Spawns one free `TEST-scout` ship (full fuel) in a fleet named `"Scout 1"` at `home_system_id` (alongside the existing starter fleet/setup, or replacing the placeholder starter scout if appropriate while keeping Slice 4/5 tests passing—verify all existing tests!).
+  - Spawns one free `TEST-scout` ship (full fuel) in a fleet named `"1st Scout Flotilla"` at `home_system_id` (alongside the existing starter fleet/setup, or replacing the placeholder starter scout if appropriate while keeping Slice 4/5 tests passing—verify all existing tests!).
 
 ### 5.3 UI & Docs
 - `ui/main.gd` + `galaxy_view.gd` + `system_view.gd` + `planet_view.gd`:
@@ -94,4 +94,4 @@ Autonomous multi-system exploration orders (post-Slice-8 stretch), autonomous fu
 
 Explain briefly in plain English why empire knowledge lives in `WorldState.system_knowledge` instead of flags on `StarSystem`, and how the four states (`unknown -> known -> explored -> surveyed`) separate seeing a star on the map from knowing its planets and knowing its deposits.
 
-Then give the project owner one small scratch-copy exercise: launch the game, toggle `Debug: Reveal Galaxy` OFF, fly `Scout 1` to a `[Known]` neighbor, observe its planets appear as `[Explored]` with deposits still hidden, click `Survey System`, and watch the deposits appear in Planet View after 4 ticks.
+Then give the project owner one small scratch-copy exercise: launch the game, toggle `Debug: Reveal Galaxy` OFF, fly `1st Scout Flotilla` to a `[Known]` neighbor, observe its planets appear as `[Explored]` with deposits still hidden, click `Survey System`, and watch the deposits appear in Planet View after 4 ticks.

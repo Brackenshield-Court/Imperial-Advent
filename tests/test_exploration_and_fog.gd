@@ -440,6 +440,11 @@ func _test_ui_fog(main: Control) -> void:
 		_check(not known_text.contains(planet.name), "Known system must not list planet %s" % planet.name)
 
 	main.call("open_planet", target_sys.planet_ids[0])
+	_check(
+		str(main.get("active_view")) == "system" and int(main.get("selected_planet_id")) != target_sys.planet_ids[0],
+		"Unexplored planet must not open before exploration"
+	)
+	planet_view.call("refresh", state, target_sys.planet_ids[0], bool(main.call("is_planet_deposits_visible", target)))
 	_check(str(planet_view.call("get_deposits_text")).contains("Unrevealed"), "Deposits must be hidden before survey")
 
 	var survey_button: Button = _find_button(fleet_panel, "Survey System")

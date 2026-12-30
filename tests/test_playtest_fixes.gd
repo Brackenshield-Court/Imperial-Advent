@@ -175,16 +175,22 @@ func _test_seed_one_loop() -> void:
 		_check(false, "Seed 1 needs a home planet")
 		return
 	# Add power before the component factory to avoid a brownout.
-	var order: Array[String] = ["ore_refinery", "solar_array", "component_factory", "shipyard"]
-	for building_id: String in order:
-		if not _build(engine, home, building_id):
-			return
+	if not _build(engine, home, "ore_refinery") or not _build(engine, home, "solar_array"):
+		return
+	# Accumulate titanium before the factory starts consuming tungsten continuously.
+	var waited: int = 0
+	while home.get_stockpile("titanium") < 150 and waited < 300:
+		_tick(engine)
+		waited += 1
+	_check(home.get_stockpile("titanium") >= 150, "Seed 1 refinery must accumulate titanium")
+	if not _build(engine, home, "component_factory") or not _build(engine, home, "shipyard"):
+		return
 	_check(_count_buildings(home, "solar_array") == 2, "Seed 1 must have two solar arrays")
 
 	var classes: Dictionary = ContentLoader.load_ship_classes()
 	var scout: Dictionary = classes["TEST-scout"]
 	var costs: Dictionary = scout["build_cost"]
-	var waited: int = 0
+	waited = 0
 	while not _affordable(home, costs) and waited < 200:
 		_tick(engine)
 		waited += 1
@@ -197,6 +203,10 @@ func _test_seed_one_loop() -> void:
 		_tick(engine)
 		guard += 1
 	_check(state.ships.size() == 2, "Seed 1 must finish a TEST-scout ship")
+	for ship_id: Variant in state.ships:
+		var built_ship: Ship = state.ships[ship_id]
+		var design: ShipDesign = state.ship_designs[built_ship.design_id]
+		_check(design.class_id == "TEST-scout", "Completed ship must be a TEST-scout")
 	_check(_count_buildings(home, "shipyard") == 1, "Seed 1 must have a shipyard")
 	print("Seed 1 end-to-end: tick %d, ships %d" % [state.tick, state.ships.size()])
 

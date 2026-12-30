@@ -132,12 +132,21 @@ func _test_debug_reveal_toggle(main: Control) -> void:
 		main.call("open_planet", planet_id)
 		var planet_view: Control = main.get("planet_view") as Control
 		_check(planet_view != null, "Main should expose planet_view")
+		_check(
+			str(main.get("active_view")) != "planet" and int(main.get("selected_planet_id")) != planet_id,
+			"Unexplored planet should not open when Debug Reveal is false"
+		)
 		if planet_view != null:
+			# Explore the neighbor in this fixture to verify the next visibility level.
+			state.system_knowledge[neighbor_sys_id] = "explored"
+			main.call("open_planet", planet_id)
 			var dep_text: String = str(planet_view.call("get_deposits_text"))
 			_check(
-				dep_text.contains("Unrevealed"),
+				str(main.get("active_view")) == "planet" and dep_text.contains("Unrevealed"),
 				"Non-home planet deposits should be hidden when Debug Reveal is false, got: %s" % dep_text
 			)
+			state.system_knowledge[neighbor_sys_id] = "known"
+			main.call("open_system", state.home_system_id)
 
 	main.call("set_debug_reveal_all", true)
 	var all_ids: Array[int] = main.call("get_visible_system_ids")

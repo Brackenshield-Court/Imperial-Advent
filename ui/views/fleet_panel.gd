@@ -297,9 +297,10 @@ func _update_route_preview(state: WorldState, engine: SimulationEngine) -> void:
 	var origin_id: int = fleet.destination_system_id if fleet.in_transit else fleet.system_id
 
 	if fleet.in_transit and _selected_dest_id == fleet.destination_system_id:
-		_preview_label.text = "Reroute: Stop at %s after current jump (arrives tick %d)" % [
+		_preview_label.text = "Reroute: Stop at %s after current jump (arrives tick %d)\n%s" % [
 			_system_name(state, fleet.destination_system_id),
 			fleet.arrival_tick,
+			_fuel_preview(state, fleet, 0),
 		]
 		_issue_button.disabled = false
 		return
@@ -318,13 +319,24 @@ func _update_route_preview(state: WorldState, engine: SimulationEngine) -> void:
 		hop_names.append(_system_name(state, to_id))
 
 	var prefix: String = "Reroute after %s: " % _system_name(state, origin_id) if fleet.in_transit else "Route: "
-	_preview_label.text = "%s%s (%d hops, %d ticks)" % [
+	_preview_label.text = "%s%s (%d hops, %d ticks)\n%s" % [
 		prefix,
 		" -> ".join(hop_names),
 		route.size(),
 		total_ticks,
+		_fuel_preview(state, fleet, route.size()),
 	]
-	_issue_button.disabled = false
+	var max_jumps: int = MovementSystem.fleet_max_jumps(state, fleet)
+	_issue_button.disabled = max_jumps >= 0 and route.size() > max_jumps
+
+
+func _fuel_preview(state: WorldState, fleet: Fleet, hops: int) -> String:
+	var max_jumps: int = MovementSystem.fleet_max_jumps(state, fleet)
+	if max_jumps < 0:
+		return "No fuel required"
+	if hops > max_jumps:
+		return "Insufficient fuel: route needs %d hops; weakest ship has range of %d jumps" % [hops, max_jumps]
+	return "Fuel sufficient: route needs %d hops; weakest ship has range of %d jumps" % [hops, max_jumps]
 
 
 func select_destination_system(system_id: int) -> void:
@@ -342,7 +354,7 @@ func get_route_preview_text() -> String:
 
 
 func issue_move_order() -> void:
-	if _selected_fleet_id == -1 or _selected_dest_id == -1:
+	if _selected_fleet_id == -1 or _selected_dest_id == -1 or _issue_button.disabled:
 		return
 	move_order_requested.emit(_selected_fleet_id, _selected_dest_id)
 

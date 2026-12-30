@@ -84,15 +84,17 @@ static func _setup_home_planet(state: WorldState) -> void:
 	if home.planet_ids.is_empty():
 		return
 
-	var home_planet: Planet = state.planets[home.planet_ids[0]]
-	for planet_id: int in home.planet_ids:
-		var candidate: Planet = state.planets[planet_id]
-		if int(candidate.deposits.get("titanium_ore", 0)) > 0:
-			home_planet = candidate
-			break
+	var home_planet: Planet = _select_home_planet(state, home)
+	if not _is_surface(home_planet) or home_planet.size < 2:
+		home_planet.size = maxi(home_planet.size, 2)
+		home_planet.planet_type = "rocky"
+		home_planet.planetary_slots = home_planet.size + 2
+		home_planet.orbital_slots = home_planet.size + 1
+	if int(home_planet.deposits.get("titanium_ore", 0)) < 1:
+		home_planet.deposits["titanium_ore"] = 1
 
 	home_planet.owner_id = 1
-	home_planet.stockpile = {"fuel": 80, "titanium": 100, "tungsten": 40, "uranium": 10}
+	home_planet.stockpile = {"fuel": 80, "titanium": 100, "tungsten": 80, "uranium": 10}
 
 	var defs: Dictionary = ContentLoader.load_buildings()
 	if defs.is_empty():
@@ -100,7 +102,7 @@ static func _setup_home_planet(state: WorldState) -> void:
 		return
 
 	var starter_ids: Array[String] = ["solar_array"]
-	if home_planet.planet_type == "rocky":
+	if _is_surface(home_planet):
 		starter_ids.append("titanium_mine")
 	elif home_planet.planet_type == "asteroid_belt":
 		starter_ids.append("orbital_titanium_rig")
@@ -115,6 +117,39 @@ static func _setup_home_planet(state: WorldState) -> void:
 			continue
 		EconomySystem.create_building(state, home_planet, def)
 	EconomySystem.update_energy(home_planet, defs)
+
+
+static func _is_surface(planet: Planet) -> bool:
+	return planet.planet_type == "rocky" or planet.planet_type == "icy"
+
+
+static func _select_home_planet(state: WorldState, home: StarSystem) -> Planet:
+	var first_rocky: Planet = null
+	var first_icy: Planet = null
+	var largest_surface: Planet = null
+	for planet_id: int in home.planet_ids:
+		var candidate: Planet = state.planets[planet_id]
+		if not _is_surface(candidate):
+			continue
+		if largest_surface == null or candidate.size > largest_surface.size:
+			largest_surface = candidate
+		if candidate.size < 2:
+			continue
+		if candidate.planet_type == "rocky":
+			# Keep the previous preference for existing titanium within viable planets.
+			if int(candidate.deposits.get("titanium_ore", 0)) > 0:
+				return candidate
+			if first_rocky == null:
+				first_rocky = candidate
+		elif first_icy == null:
+			first_icy = candidate
+	if first_rocky != null:
+		return first_rocky
+	if first_icy != null:
+		return first_icy
+	if largest_surface != null:
+		return largest_surface
+	return state.planets[home.planet_ids[0]]
 
 
 static func create_hauling_prototype(p_seed: int = 1, system_count: int = 30) -> WorldState:
