@@ -7,6 +7,7 @@ signal move_order_requested(fleet_id: int, destination_system_id: int)
 
 var _fleet_list: ItemList
 var _status_label: Label
+var _hauling_label: Label
 var _ships_label: Label
 var _dest_selector: OptionButton
 var _preview_label: Label
@@ -38,6 +39,10 @@ func _init() -> void:
 	_status_label = Label.new()
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status_label)
+
+	_hauling_label = Label.new()
+	_hauling_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_hauling_label)
 
 	var ships_title: Label = Label.new()
 	ships_title.text = "Ships"
@@ -116,6 +121,7 @@ func _refresh_selected_fleet(
 ) -> void:
 	if _selected_fleet_id == -1 or not state.fleets.has(_selected_fleet_id):
 		_status_label.text = "No fleet selected."
+		_hauling_label.text = ""
 		_ships_label.text = ""
 		_dest_selector.clear()
 		_dest_system_ids.clear()
@@ -138,6 +144,8 @@ func _refresh_selected_fleet(
 		]
 	else:
 		_status_label.text = "Stationed at %s" % _system_name(state, fleet.system_id)
+
+	_refresh_hauling(state, fleet)
 
 	var ship_lines: Array[String] = []
 	for ship_id: int in fleet.ship_ids:
@@ -192,6 +200,44 @@ func _refresh_selected_fleet(
 		_hint_label.text = "Order queued for tick %d — unpause or press +1 Tick" % state.tick
 	else:
 		_hint_label.text = ""
+
+
+func _refresh_hauling(state: WorldState, fleet: Fleet) -> void:
+	var items: Array[String] = []
+	var keys: Array = fleet.cargo.keys()
+	keys.sort()
+	for key: Variant in keys:
+		var amount: int = int(fleet.cargo[key])
+		if amount > 0:
+			items.append("%d %s" % [amount, str(key)])
+	var cargo_text: String = ", ".join(items) if not items.is_empty() else "empty"
+	var job_text: String = "none"
+	if not fleet.haul_job.is_empty():
+		var job: Dictionary = fleet.haul_job
+		var phase: String = str(job.get("phase", ""))
+		var phase_text: String = "to pickup" if phase == "to_pickup" else "to dropoff"
+		job_text = "%d %s from %s -> %s (%s)" % [
+			int(job.get("amount", 0)),
+			str(job.get("resource_id", "")),
+			_planet_name(state, int(job.get("source_planet_id", -1))),
+			_planet_name(state, int(job.get("dest_planet_id", -1))),
+			phase_text,
+		]
+	var decision: String = fleet.last_haul_decision if not fleet.last_haul_decision.is_empty() else "none"
+	_hauling_label.text = "Auto-Haul: %s\nCargo: %s (%d/%d)\nHaul Job: %s\nLast Decision: %s" % [
+		"ON" if fleet.auto_haul else "OFF",
+		cargo_text,
+		fleet.get_cargo_used(),
+		fleet.get_cargo_capacity(state),
+		job_text,
+		decision,
+	]
+
+
+func _planet_name(state: WorldState, planet_id: int) -> String:
+	if state.planets.has(planet_id):
+		return (state.planets[planet_id] as Planet).name
+	return "Planet %d" % planet_id
 
 
 func _update_route_preview(state: WorldState, engine: SimulationEngine) -> void:

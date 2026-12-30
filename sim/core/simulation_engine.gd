@@ -6,6 +6,9 @@ var _route_cache: Dictionary = {}
 var _active_fleet_ids: Dictionary = {}
 var _active_planet_ids: Dictionary = {}
 var _economy: EconomySystem = EconomySystem.new()
+var _owned_planet_ids: Dictionary = {}
+var _auto_hauler_fleet_ids: Dictionary = {}
+var _hauling: HaulingSystem = HaulingSystem.new()
 
 
 func _init(p_state: WorldState) -> void:
@@ -17,6 +20,7 @@ func set_state(p_state: WorldState) -> void:
 	clear_route_cache()
 	_rebuild_active_fleets()
 	_rebuild_active_planets()
+	_rebuild_hauling_indexes()
 
 
 func clear_route_cache() -> void:
@@ -43,6 +47,39 @@ func _rebuild_active_planets() -> void:
 		var planet: Planet = state.planets[key]
 		if not planet.buildings.is_empty() or not planet.construction_queue.is_empty():
 			_active_planet_ids[planet.id] = true
+
+
+func refresh_planet_tracking(planet_id: int) -> void:
+	if state.planets.has(planet_id) and (state.planets[planet_id] as Planet).owner_id == 1:
+		_owned_planet_ids[planet_id] = true
+	else:
+		_owned_planet_ids.erase(planet_id)
+
+
+func refresh_hauler_tracking(fleet_id: int) -> void:
+	if state.fleets.has(fleet_id) and (state.fleets[fleet_id] as Fleet).auto_haul:
+		_auto_hauler_fleet_ids[fleet_id] = true
+	else:
+		_auto_hauler_fleet_ids.erase(fleet_id)
+
+
+func _rebuild_hauling_indexes() -> void:
+	_owned_planet_ids.clear()
+	_auto_hauler_fleet_ids.clear()
+	if state == null:
+		return
+	var planet_ids: Array = state.planets.keys()
+	planet_ids.sort()
+	for key: Variant in planet_ids:
+		var planet: Planet = state.planets[key]
+		if planet.owner_id == 1:
+			_owned_planet_ids[planet.id] = true
+	var fleet_ids: Array = state.fleets.keys()
+	fleet_ids.sort()
+	for key: Variant in fleet_ids:
+		var fleet: Fleet = state.fleets[key]
+		if fleet.auto_haul:
+			_auto_hauler_fleet_ids[fleet.id] = true
 
 
 func find_route(
@@ -135,6 +172,8 @@ func step() -> Array[SimEvent]:
 			cmd_event = _economy.apply_queue_building(state, cmd, _active_planet_ids)
 		elif cmd.command_type == Command.TYPE_SET_BUILDING_RECIPE:
 			cmd_event = _economy.apply_set_building_recipe(state, cmd)
+		elif HaulingSystem.is_hauling_command(cmd.command_type):
+			cmd_event = _hauling.apply_command(state, cmd, route_finder, _auto_hauler_fleet_ids)
 		else:
 			cmd_event = MovementSystem.apply_command(state, cmd, route_finder, _active_fleet_ids)
 		tick_events.append(cmd_event)
@@ -147,6 +186,13 @@ func step() -> Array[SimEvent]:
 	# Phase 3: Planetary economy (visits only active planet IDs)
 	var economy_events: Array[SimEvent] = _economy.step(state, _active_planet_ids)
 	for ev: SimEvent in economy_events:
+		tick_events.append(ev)
+
+	# Hauling: plan next-tick commands for automatic haulers only.
+	var hauling_events: Array[SimEvent] = _hauling.step(
+		state, route_finder, _owned_planet_ids, _auto_hauler_fleet_ids
+	)
+	for ev: SimEvent in hauling_events:
 		tick_events.append(ev)
 
 	# Phase 4: Heartbeat RNG draw

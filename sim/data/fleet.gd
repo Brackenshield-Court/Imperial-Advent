@@ -13,6 +13,11 @@ var arrival_tick: int = -1
 var final_destination_system_id: int = -1
 var remaining_route: Array[Dictionary] = []
 
+var auto_haul: bool = false
+var cargo: Dictionary = {}
+var haul_job: Dictionary = {}
+var last_haul_decision: String = ""
+
 
 func _init(
 	p_id: int = 0,
@@ -35,10 +40,43 @@ func clear_route() -> void:
 	remaining_route = []
 
 
+func get_cargo_capacity(state: WorldState) -> int:
+	var total: int = 0
+	if state == null:
+		return 0
+	for ship_id: int in ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id]
+		if state.ship_designs.has(ship.design_id):
+			var design: ShipDesign = state.ship_designs[ship.design_id]
+			total += maxi(0, design.cargo_capacity)
+	return total
+
+
+func get_cargo_used() -> int:
+	var total: int = 0
+	for key: Variant in cargo:
+		total += int(cargo[key])
+	return total
+
+
 func to_dict() -> Dictionary:
 	var copied_route: Array[Dictionary] = []
 	for hop: Dictionary in remaining_route:
 		copied_route.append(hop.duplicate(true))
+	var sorted_cargo: Dictionary = {}
+	var cargo_keys: Array = cargo.keys()
+	cargo_keys.sort()
+	for key: Variant in cargo_keys:
+		sorted_cargo[str(key)] = int(cargo[key])
+	var sorted_job: Dictionary = {}
+	var job_keys: Array = haul_job.keys()
+	job_keys.sort()
+	for key: Variant in job_keys:
+		var value: Variant = haul_job[key]
+		sorted_job[str(key)] = value.duplicate(true) if value is Dictionary or value is Array else value
+
 	return {
 		"id": id,
 		"name": name,
@@ -50,4 +88,8 @@ func to_dict() -> Dictionary:
 		"arrival_tick": arrival_tick,
 		"final_destination_system_id": final_destination_system_id,
 		"remaining_route": copied_route,
+		"auto_haul": auto_haul,
+		"cargo": sorted_cargo,
+		"haul_job": sorted_job,
+		"last_haul_decision": last_haul_decision,
 	}

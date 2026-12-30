@@ -5,6 +5,11 @@ const TYPE_MOVE_FLEET: String = "MoveFleet"
 const TYPE_PLACE_BUILDING: String = "PlaceBuilding"
 const TYPE_QUEUE_BUILDING: String = "QueueBuilding"
 const TYPE_SET_BUILDING_RECIPE: String = "SetBuildingRecipe"
+const TYPE_SET_STOCK_TARGET: String = "SetStockTarget"
+const TYPE_SET_AUTO_HAUL: String = "SetAutoHaul"
+const TYPE_HAUL_ASSIGN: String = "HaulAssign"
+const TYPE_HAUL_LOAD: String = "HaulLoad"
+const TYPE_HAUL_UNLOAD: String = "HaulUnload"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -92,6 +97,86 @@ static func set_building_recipe(
 			"recipe_id": p_recipe_id,
 		}
 	)
+
+
+static func set_stock_target(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_resource_id: String,
+	p_target: int,
+	p_priority: int = 1
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_STOCK_TARGET, {
+		"planet_id": p_planet_id,
+		"resource_id": p_resource_id,
+		"target": p_target,
+		"priority": p_priority,
+	})
+
+
+static func set_auto_haul(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_enabled: bool
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_AUTO_HAUL, {
+		"fleet_id": p_fleet_id,
+		"enabled": p_enabled,
+	})
+
+
+static func haul_assign(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_source_planet_id: int,
+	p_dest_planet_id: int,
+	p_resource_id: String,
+	p_amount: int,
+	p_reason: String = ""
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_HAUL_ASSIGN, {
+		"fleet_id": p_fleet_id,
+		"source_planet_id": p_source_planet_id,
+		"dest_planet_id": p_dest_planet_id,
+		"resource_id": p_resource_id,
+		"amount": p_amount,
+		"reason": p_reason,
+	})
+
+
+static func haul_load(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_planet_id: int,
+	p_resource_id: String,
+	p_amount: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_HAUL_LOAD, {
+		"fleet_id": p_fleet_id,
+		"planet_id": p_planet_id,
+		"resource_id": p_resource_id,
+		"amount": p_amount,
+	})
+
+
+static func haul_unload(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_planet_id: int,
+	p_resource_id: String,
+	p_amount: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_HAUL_UNLOAD, {
+		"fleet_id": p_fleet_id,
+		"planet_id": p_planet_id,
+		"resource_id": p_resource_id,
+		"amount": p_amount,
+	})
 
 
 func to_dict() -> Dictionary:
