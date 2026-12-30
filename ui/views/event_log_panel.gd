@@ -136,6 +136,31 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 			action,
 			planet_name,
 		]
+	if ev.event_type in [SimEvent.TYPE_CONSTRUCTION_QUEUED, SimEvent.TYPE_CONSTRUCTION_COMPLETED, SimEvent.TYPE_RECIPE_CHANGED]:
+		if _building_defs.is_empty():
+			_building_defs = ContentLoader.load_buildings()
+		var planet_id: int = int(d.get("planet_id", -1))
+		var planet_name: String = "Planet %d" % planet_id
+		if state.planets.has(planet_id):
+			planet_name = (state.planets[planet_id] as Planet).name
+		var building_id: String = str(d.get("building_id", ""))
+		var def: Dictionary = _building_defs.get(building_id, {})
+		var building_name: String = str(def.get("name", building_id))
+		var action: String = ""
+		if ev.event_type == SimEvent.TYPE_CONSTRUCTION_QUEUED:
+			action = "%s [%s] queued for construction (%dt)" % [
+				building_name, str(d.get("slot_type", "")), int(d.get("total_ticks", 0))
+			]
+		elif ev.event_type == SimEvent.TYPE_CONSTRUCTION_COMPLETED:
+			action = "%s #%d construction completed" % [building_name, int(d.get("building_instance_id", -1))]
+		else:
+			action = "%s #%d switched from %s to %s" % [
+				building_name,
+				int(d.get("building_instance_id", -1)),
+				str(d.get("previous_recipe_id", "")),
+				str(d.get("recipe_id", "")),
+			]
+		return "[Tick %d] %s: %s on %s" % [ev.tick, ev.event_type, action, planet_name]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]
