@@ -217,6 +217,26 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 					int(d.get("fuel", 0)), int(d.get("fuel_capacity", 0))
 				]
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
+	if ev.event_type in [
+		SimEvent.TYPE_SYSTEM_DISCOVERED,
+		SimEvent.TYPE_SYSTEM_EXPLORED,
+		SimEvent.TYPE_SURVEY_STARTED,
+		SimEvent.TYPE_SYSTEM_SURVEYED,
+	]:
+		var sys_name: String = _sys_name(state, int(d.get("system_id", -1)))
+		var detail: String = ""
+		match ev.event_type:
+			SimEvent.TYPE_SYSTEM_DISCOVERED:
+				detail = "%s discovered from %s" % [sys_name, _sys_name(state, int(d.get("from_system_id", -1)))]
+			SimEvent.TYPE_SYSTEM_EXPLORED:
+				detail = "%s explored by Fleet #%d" % [sys_name, int(d.get("fleet_id", -1))]
+			SimEvent.TYPE_SURVEY_STARTED:
+				detail = "Fleet #%d began surveying %s (%d ticks)" % [
+					int(d.get("fleet_id", -1)), sys_name, int(d.get("survey_ticks", 0))
+				]
+			SimEvent.TYPE_SYSTEM_SURVEYED:
+				detail = "%s surveyed by Fleet #%d; deposits revealed" % [sys_name, int(d.get("fleet_id", -1))]
+		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]

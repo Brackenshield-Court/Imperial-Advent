@@ -21,6 +21,10 @@ const TYPE_HAUL_SKIPPED: String = "HaulSkipped"
 const TYPE_SHIP_QUEUED: String = "ShipQueued"
 const TYPE_SHIP_COMPLETED: String = "ShipCompleted"
 const TYPE_SHIP_REFUELED: String = "ShipRefueled"
+const TYPE_SYSTEM_DISCOVERED: String = "SystemDiscovered"
+const TYPE_SYSTEM_EXPLORED: String = "SystemExplored"
+const TYPE_SURVEY_STARTED: String = "SurveyStarted"
+const TYPE_SYSTEM_SURVEYED: String = "SystemSurveyed"
 
 var tick: int = 0
 var event_type: String = ""

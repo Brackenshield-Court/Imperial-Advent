@@ -73,7 +73,8 @@ func refresh(
 	state: WorldState,
 	system_id: int,
 	visible_system_set: Dictionary,
-	deposits_visible: bool
+	deposits_visible: bool,
+	reveal_all: bool = true
 ) -> void:
 	_clear_children(_lanes_box)
 	_clear_children(_planets_box)
@@ -111,8 +112,18 @@ func refresh(
 			btn.disabled = true
 		_lanes_box.add_child(btn)
 
+	var knowledge: String = state.get_system_knowledge(system_id)
+	_header_label.text += " [%s]" % knowledge.capitalize()
+	var planets_known: bool = reveal_all or ExplorationSystem.knowledge_rank(knowledge) >= ExplorationSystem.knowledge_rank(ExplorationSystem.KNOWLEDGE_EXPLORED)
+	if not planets_known:
+		var hidden_lbl: Label = Label.new()
+		hidden_lbl.text = "Unexplored — send a fleet to explore"
+		_planets_box.add_child(hidden_lbl)
+
 	var sorted_planets: Array[int] = sys.planet_ids.duplicate()
 	sorted_planets.sort()
+	if not planets_known:
+		sorted_planets = []
 	for planet_id: int in sorted_planets:
 		if not state.planets.has(planet_id):
 			continue
@@ -134,7 +145,7 @@ func refresh(
 		p_btn.pressed.connect(func() -> void: open_planet_requested.emit(planet_id))
 		_planets_box.add_child(p_btn)
 
-	if sorted_planets.is_empty():
+	if planets_known and sorted_planets.is_empty():
 		var none_lbl: Label = Label.new()
 		none_lbl.text = "No planets in this system."
 		_planets_box.add_child(none_lbl)

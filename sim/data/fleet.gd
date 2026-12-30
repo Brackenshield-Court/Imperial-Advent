@@ -18,6 +18,8 @@ var cargo: Dictionary = {}
 var haul_job: Dictionary = {}
 var last_haul_decision: String = ""
 
+var survey_ticks_remaining: int = 0
+
 
 func _init(
 	p_id: int = 0,
@@ -92,4 +94,5 @@ func to_dict() -> Dictionary:
 		"cargo": sorted_cargo,
 		"haul_job": sorted_job,
 		"last_haul_decision": last_haul_decision,
+		"survey_ticks_remaining": survey_ticks_remaining,
 	}

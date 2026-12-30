@@ -12,6 +12,7 @@ var _open_button: Button
 
 var _listed_system_ids: Array[int] = []
 var _selected_system_id: int = -1
+var _reveal_all: bool = true
 
 
 func _init() -> void:
@@ -50,8 +51,10 @@ func _init() -> void:
 func refresh(
 	state: WorldState,
 	visible_system_ids: Array[int],
-	selected_id: int
+	selected_id: int,
+	reveal_all: bool = true
 ) -> void:
+	_reveal_all = reveal_all
 	_listed_system_ids = visible_system_ids.duplicate()
 	_listed_system_ids.sort()
 	_selected_system_id = selected_id
@@ -76,11 +79,16 @@ func refresh(
 		var sys: StarSystem = state.systems[sys_id]
 		var badge: String = " [HOME]" if sys_id == state.home_system_id else ""
 		var f_count: int = int(fleet_counts.get(sys_id, 0))
-		var line: String = "[%d] %s%s — Planets: %d | Lanes: %d | Fleets: %d" % [
+		var knowledge: String = state.get_system_knowledge(sys_id)
+		var planets_text: String = str(sys.planet_ids.size())
+		if not _reveal_all and knowledge == ExplorationSystem.KNOWLEDGE_KNOWN:
+			planets_text = "?"
+		var line: String = "[%d] %s%s [%s] — Planets: %s | Lanes: %d | Fleets: %d" % [
 			sys.id,
 			sys.name,
 			badge,
-			sys.planet_ids.size(),
+			knowledge.capitalize(),
+			planets_text,
 			sys.lane_ids.size(),
 			f_count,
 		]
@@ -119,6 +127,8 @@ func _update_summary(state: WorldState) -> void:
 			if state.systems.has(other_id)
 			else "System %d" % other_id
 		)
+		if not _reveal_all and state.get_system_knowledge(other_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			other_name = "Unknown system"
 		lane_parts.append("%s (%dt)" % [other_name, lane.travel_ticks])
 
 	var fleet_parts: Array[String] = []

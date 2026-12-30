@@ -13,6 +13,7 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
 
    - `QueueShip` validates ownership, a completed shipyard, a known ship class, and local stock. It pays the full cost, appends to the planet's ship queue, and emits `ShipQueued`. Invalid orders emit `OrderRejected`.
    - `MoveFleet` rejects routes that any fuel-using ship cannot finish. A reroute checks only the new hops after the current jump.
+   - `SurveySystem` validates an idle fleet with a scout ship that is not already surveying, in a system below `surveyed`. Success starts a 4-tick survey and emits `SurveyStarted`; failure emits `OrderRejected`. An accepted `MoveFleet` cancels a survey in progress.
 
 2. **Movement Phase (`MovementSystem.step`)**
    - Iterates only active moving fleet IDs (tracked on `SimulationEngine`, rebuilt from `Fleet.in_transit` when state is set) in ascending integer ID order.
@@ -21,6 +22,10 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
      - Otherwise pops the next hop immediately on the same tick, updates `destination_system_id`, `lane_id`, and `arrival_tick`, and emits a separate `FleetPassedThrough` event (without emitting arrival or departure events).
 
    - Every hop departure deducts each ship's fuel burn per jump. Ships whose design burns no fuel are unchanged.
+
+   - After movement, each `FleetArrived` raises the arrived system to at least `explored` (`SystemExplored`) and its direct lane neighbors to at least `known` (`SystemDiscovered`, sorted neighbor IDs). Worlds without initialized empire knowledge skip this.
+
+   **Exploration Phase (`ExplorationSystem.step`):** visits only `_surveying_fleet_ids` in ascending order. Each surveying fleet's counter decreases by one; at zero the fleet leaves tracking, its system becomes `surveyed`, its neighbors become at least `known`, and `SystemSurveyed` is emitted.
 
 3. **Economy Phase (`EconomySystem.step`)**
    - Iterates only `_active_planet_ids` (planets with at least one building, construction queue item, or ship queue item, rebuilt in `set_state()`) in ascending integer ID order.

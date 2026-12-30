@@ -4,6 +4,7 @@ extends VBoxContainer
 
 signal fleet_selected(fleet_id: int)
 signal move_order_requested(fleet_id: int, destination_system_id: int)
+signal survey_order_requested(fleet_id: int)
 
 var _fleet_list: ItemList
 var _status_label: Label
@@ -13,6 +14,8 @@ var _dest_selector: OptionButton
 var _preview_label: Label
 var _issue_button: Button
 var _hint_label: Label
+var _survey_button: Button
+var _survey_label: Label
 
 var _fleet_ids: Array[int] = []
 var _selected_fleet_id: int = -1
@@ -74,6 +77,16 @@ func _init() -> void:
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_hint_label)
 
+	_survey_button = Button.new()
+	_survey_button.text = "Survey System"
+	_survey_button.disabled = true
+	_survey_button.pressed.connect(issue_survey_order)
+	add_child(_survey_button)
+
+	_survey_label = Label.new()
+	_survey_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_survey_label)
+
 
 func refresh(
 	state: WorldState,
@@ -129,6 +142,8 @@ func _refresh_selected_fleet(
 		_preview_label.text = ""
 		_issue_button.disabled = true
 		_hint_label.text = ""
+		_survey_button.disabled = true
+		_survey_label.text = ""
 		return
 
 	var fleet: Fleet = state.fleets[_selected_fleet_id]
@@ -146,6 +161,7 @@ func _refresh_selected_fleet(
 		_status_label.text = "Stationed at %s" % _system_name(state, fleet.system_id)
 
 	_refresh_hauling(state, fleet)
+	_refresh_survey(state, fleet)
 
 	var ship_lines: Array[String] = []
 	for ship_id: int in fleet.ship_ids:
@@ -209,6 +225,28 @@ func _refresh_selected_fleet(
 		_hint_label.text = "Order queued for tick %d — unpause or press +1 Tick" % state.tick
 	else:
 		_hint_label.text = ""
+
+
+func _refresh_survey(state: WorldState, fleet: Fleet) -> void:
+	var knowledge: String = state.get_system_knowledge(fleet.system_id)
+	if fleet.survey_ticks_remaining > 0:
+		_survey_label.text = "Surveying: %d/%dt" % [fleet.survey_ticks_remaining, ExplorationSystem.SURVEY_TICKS]
+	else:
+		_survey_label.text = "System knowledge: %s" % knowledge.capitalize()
+	var can_survey: bool = (
+		not fleet.in_transit
+		and fleet.survey_ticks_remaining <= 0
+		and ExplorationSystem.fleet_has_scout(state, fleet)
+		and ExplorationSystem.knowledge_rank(knowledge) < ExplorationSystem.knowledge_rank(ExplorationSystem.KNOWLEDGE_SURVEYED)
+		and not state.system_knowledge.is_empty()
+	)
+	_survey_button.disabled = not can_survey
+
+
+func issue_survey_order() -> void:
+	if _selected_fleet_id == -1 or _survey_button.disabled:
+		return
+	survey_order_requested.emit(_selected_fleet_id)
 
 
 func _refresh_hauling(state: WorldState, fleet: Fleet) -> void:

@@ -281,3 +281,35 @@ Items 1–5 are **design spec MVP defaults, flagged for project-owner review aft
 6. **Identifiers and tracking**
    - Ship, fleet, and ship construction counters only increase. `set_state()` synchronizes them with existing entities, and allocation checks again to avoid collisions.
    - `SimulationEngine` tracks idle fleets separately from moving fleets for refuelling.
+
+## Decisions of 2026-12-30 (Slice 8 exploration and fog of war)
+
+Items 1–4 are **design spec MVP defaults, flagged for project-owner review after Slice 8**. They are provisional implementation choices, not final balance decisions.
+
+1. **Empire knowledge storage**
+   - Knowledge lives only in `WorldState.system_knowledge` (`system_id -> "unknown" | "known" | "explored" | "surveyed"`), read through `get_system_knowledge()`, which returns `"unknown"` for systems without an entry. It is serialized in `to_dict()` with sorted integer keys.
+   - `StarSystem` and `Planet` carry no explored or known flags, so Slice 2 galaxy generation stays deterministic and unchanged.
+   - Only `ExplorationSystem` updates knowledge, and knowledge never decreases.
+
+2. **Starting knowledge and starter scout — MVP default, review after Slice 8**
+   - `NewGameSetup.create_default_game()` marks the home system `surveyed` and its direct lane neighbors `known`; every other system is `unknown`.
+   - The existing single free `TEST-scout` starter fleet (Fleet 1, full fuel, still named `1st Scout Flotilla`) is kept; no duplicate scout is spawned and the fleet was not renamed, to keep earlier tests and fixtures stable.
+   - Worlds that never initialize empire knowledge (legacy fixtures built by `create_sandbox()`) skip passive exploration on arrival, which keeps the exact event sequences asserted by earlier tests unchanged.
+
+3. **Exploration and surveys — MVP default, review after Slice 8**
+   - A final `FleetArrived` raises the arrived system to at least `explored` and its direct lane neighbors to at least `known`. `SystemExplored` and `SystemDiscovered` are emitted only on transitions; discoveries are emitted in sorted neighbor ID order.
+   - Passing through a system (`FleetPassedThrough`) does not explore it; only a final arrival does.
+   - `SurveySystem` requires an idle fleet with at least one `role == "scout"` ship in a system below `surveyed`, and rejects a fleet that is already surveying.
+   - `SURVEY_TICKS = 4`. The survey counter is set to 4 when the order is applied and decreases by one in the exploration phase of that same tick and each following tick, so the survey completes on its fourth tick. Progress is shown as remaining ticks (`Surveying: 3/4t`).
+   - Completing a survey raises the system to `surveyed` and its neighbors to at least `known`.
+   - An accepted `MoveFleet` for a surveying fleet cancels the survey. A rejected move leaves it running.
+   - Surveys do not consume fuel.
+
+4. **Fog of war display — MVP default, review after Slice 8**
+   - With `Debug: Reveal Galaxy` off, GalaxyView lists only systems that are not `unknown`, annotates each with its knowledge level, shows `?` for the planet count of `known` systems, and names unknown lane neighbors `Unknown system`.
+   - SystemView lists planets only for `explored` or `surveyed` systems; `known` systems show `Unexplored — send a fleet to explore`.
+   - PlanetView shows deposits only for `surveyed` systems.
+   - `Debug: Reveal Galaxy` remains a debug override and still defaults to `true` for pre-launch testing. Set `DEFAULT_DEBUG_REVEAL_ALL` to `false` before launch.
+
+5. **Activity scaling**
+   - `SimulationEngine` tracks `_surveying_fleet_ids`, rebuilt in `set_state()` from fleets with survey ticks remaining. The exploration phase visits only those fleets, and arrival handling visits only the arrived system and its lanes.
