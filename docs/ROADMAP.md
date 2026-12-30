@@ -105,7 +105,7 @@ Done when the player can see the cost and range of each test class.
 
 Done when the player can build each ship type, fly a scout until its fuel runs low, and refuel it at home.
 
-### Slice 8: Exploration and fog of war
+### Slice 8: Exploration and fog of war (done)
 
 - An empire knowledge record in the sim: systems are unknown, known, explored or surveyed, and deposits are revealed by discovery.
 - Scout and survey orders. The UI shows only what the empire knows.
@@ -178,4 +178,5 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 - **Armour:** whether to leave armour out until combat exists or give it another use.
 - **Logistics scale test:** whether to move the 2,000-system logistics test out of Slice 11 to after the MVP.
 - **Fleet splitting and merging:** whether to add splitting and merging fleets.
+- **Exploration:** Slice 8 uses provisional survey duration, starting knowledge, and fog-of-war display defaults. Pending project-owner review after Slice 8.
 - **Fuel tuning:** fuel burn amounts, tank sizes and refuelling speed.

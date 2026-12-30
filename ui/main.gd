@@ -5,9 +5,10 @@ extends Control
 ## accumulator, reads WorldState directly for display, and mutates state only
 ## through SimulationEngine commands.
 
-# Pre-launch testing default: reveals the full galaxy on startup until Slice 8
-# replaces this temporary UI projection with real sim/ empire knowledge.
-# IMPORTANT: Set to false before launch if this debug toggle is still present.
+# Pre-launch testing default: "Debug: Reveal Galaxy" starts ON so testers can see
+# the whole galaxy. With it OFF, visibility comes from sim/ empire knowledge
+# (WorldState.get_system_knowledge).
+# IMPORTANT: Set to false before launch.
 const DEFAULT_DEBUG_REVEAL_ALL: bool = true
 const DEFAULT_SANDBOX_SEED: int = 1
 const DEFAULT_SYSTEM_COUNT: int = 30
@@ -156,6 +157,7 @@ func _build_ui() -> void:
 	fleet_panel = FleetPanel.new()
 	fleet_panel.fleet_selected.connect(_on_fleet_selected)
 	fleet_panel.move_order_requested.connect(_on_move_order_requested)
+	fleet_panel.survey_order_requested.connect(_on_survey_order_requested)
 	right_panel.add_child(fleet_panel)
 
 	var bottom_panel: PanelContainer = PanelContainer.new()
@@ -253,48 +255,24 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	row2.add_child(_breadcrumb_label)
 
 
-## Temporary read-only visibility projection until Slice 8 adds sim/ empire knowledge.
+## Read-only visibility projection from sim/ empire knowledge.
+## Debug reveal shows every system; otherwise unknown systems are hidden.
 func get_visible_system_ids() -> Array[int]:
 	var out: Array[int] = []
 	if state == null:
 		return out
 
-	if debug_reveal_all:
-		var all_keys: Array = state.systems.keys()
-		all_keys.sort()
-		for raw_id: Variant in all_keys:
-			out.append(int(raw_id))
-		return out
-
-	var visible_set: Dictionary = {}
-	_add_system_and_neighbors(state.home_system_id, visible_set)
-	for fleet_key: Variant in state.fleets.keys():
-		var fleet: Fleet = state.fleets[fleet_key]
-		_add_system_and_neighbors(fleet.system_id, visible_set)
-
-	var keys: Array = visible_set.keys()
-	keys.sort()
-	for raw_id: Variant in keys:
-		out.append(int(raw_id))
+	var all_keys: Array = state.systems.keys()
+	all_keys.sort()
+	for raw_id: Variant in all_keys:
+		var sys_id: int = int(raw_id)
+		if debug_reveal_all or state.get_system_knowledge(sys_id) != ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			out.append(sys_id)
 	return out
 
 
-func _add_system_and_neighbors(sys_id: int, visible_set: Dictionary) -> void:
-	if not state.systems.has(sys_id):
-		return
-	visible_set[sys_id] = true
-	var sys: StarSystem = state.systems[sys_id]
-	for lane_id: int in sys.lane_ids:
-		if not state.lanes.has(lane_id):
-			continue
-		var lane: Lane = state.lanes[lane_id]
-		var other_id: int = lane.other_system(sys_id)
-		if other_id != -1 and state.systems.has(other_id):
-			visible_set[other_id] = true
-
-
 func is_planet_deposits_visible(system_id: int) -> bool:
-	return debug_reveal_all or system_id == state.home_system_id
+	return debug_reveal_all or state.get_system_knowledge(system_id) == ExplorationSystem.KNOWLEDGE_SURVEYED
 
 
 func _sync_selected_planet_to_system(system_id: int) -> void:
@@ -393,6 +371,15 @@ func _on_move_order_requested(fleet_id: int, destination_system_id: int) -> void
 		fleet_panel.show_queued_hint(state.tick)
 
 
+func _on_survey_order_requested(fleet_id: int) -> void:
+	if engine == null:
+		return
+	engine.enqueue_survey_system(state.tick, fleet_id)
+	_refresh_ui()
+	if paused:
+		fleet_panel.show_queued_hint(state.tick)
+
+
 func _refresh_time_controls() -> void:
 	if _pause_button != null:
 		_pause_button.button_pressed = paused
@@ -431,13 +418,14 @@ func _refresh_ui() -> void:
 	_update_breadcrumb()
 
 	if active_view == "galaxy":
-		galaxy_view.refresh(state, visible_ids, selected_system_id)
+		galaxy_view.refresh(state, visible_ids, selected_system_id, debug_reveal_all)
 	elif active_view == "system":
 		system_view.refresh(
 			state,
 			selected_system_id,
 			visible_set,
-			is_planet_deposits_visible(selected_system_id)
+			is_planet_deposits_visible(selected_system_id),
+			debug_reveal_all
 		)
 	elif active_view == "planet":
 		var planet_sys_id: int = selected_system_id
