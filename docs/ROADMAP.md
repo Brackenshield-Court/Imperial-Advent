@@ -113,7 +113,7 @@ Done when the player can build each ship type, fly a scout until its fuel runs l
 
 Done when a new game shows only what the player knows, and survey results appear in the planet view.
 
-### Slice 9: Autonomous logistics, first version
+### Slice 9: Autonomous logistics, first version (done)
 
 - Planets post requests below a target level and offers above a keep level, fuel included.
 - A logistics system matches them and assigns player-built haulers through commands, using stock targets and priorities.
@@ -125,6 +125,9 @@ Done when a starved planet gets supplies from a surplus planet with no manual ha
 
 - Outposts and colonies, ownership, and a new colony's own stockpile and buildings.
 - Colony ships carry starter supplies. Owned planets with fuel become refuelling points.
+- Terran planet type and a guaranteed Terran homeworld with generous starting power headroom.
+- Two-tier discovery: a flyby reveals planet count and types; a scout survey reveals size, slots, and deposits.
+- Building pause and demolish, and a short grace window when switching recipes.
 
 Done when the player can colonize a surveyed planet and it joins the logistics network.
 
@@ -132,6 +135,7 @@ Done when the player can colonize a surveyed planet and it joins the logistics n
 
 - Add distance limits to the stock targets and priorities, and detect stuck or idle haulers.
 - A text board showing shortages, requests, assignments and why a planet is starved.
+- Two-axis upgradable shipyards and fleet auto-reinforcement, completed before Slice 12 so their data is part of the saving system.
 
 Done when a 2,000-system galaxy with many haulers stays within the time budget and every shortage can be explained on the board. Whether to defer the scale test is an open question.
 
@@ -141,12 +145,22 @@ Full save and load built on `to_dict()`.
 
 Done when a loaded game continues exactly as the unsaved one would.
 
-### Slice 13: Balance and the playthrough gate
+### Slice 13: Basic UI
+
+- Interactive 2D star map with pan, zoom, and clicking to select systems; ship and fleet icons; live route lines.
+- Economy and stockpile sparkline charts.
+- Menus and panels built on the existing text views.
+
+Done when the player can manage the empire through the graphical map and panels. Review and playtest after this slice.
+
+### Slice 14: Autonomous playthrough and balance gate
 
 - A scripted bot plays through the milestones headlessly.
 - Tune costs, rates and travel times.
 
 Done when the bot reaches every milestone and the game feels playable by hand.
+
+A system power relay, which needs a technology or research hook, is deferred until after Slice 14.
 
 ## After the MVP
 

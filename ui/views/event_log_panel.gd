@@ -165,6 +165,7 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 		return "[Tick %d] %s: %s on %s" % [ev.tick, ev.event_type, action, planet_name]
 	if ev.event_type in [
 		SimEvent.TYPE_STOCK_TARGET_SET,
+		SimEvent.TYPE_REFUEL_RESERVE_SET,
 		SimEvent.TYPE_AUTO_HAUL_CHANGED,
 		SimEvent.TYPE_HAUL_ASSIGNED,
 		SimEvent.TYPE_HAUL_LOADED,
@@ -181,10 +182,12 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 		var detail: String = ""
 		match ev.event_type:
 			SimEvent.TYPE_STOCK_TARGET_SET:
-				detail = "%s stock target for %s set to %d (priority %d)" % [
+				detail = "%s stock target for %s set to %d (keep %d, priority %d)" % [
 					planet_name, str(d.get("resource_id", "")),
-					int(d.get("target", 0)), int(d.get("priority", 1)),
+					int(d.get("target", 0)), int(d.get("keep", d.get("target", 0))), int(d.get("priority", 1)),
 				]
+			SimEvent.TYPE_REFUEL_RESERVE_SET:
+				detail = "%s refuel reserve set to %d fuel" % [planet_name, int(d.get("amount", 0))]
 			SimEvent.TYPE_AUTO_HAUL_CHANGED:
 				detail = "%s auto-haul %s" % [fleet_name, "ON" if bool(d.get("enabled", false)) else "OFF"]
 			SimEvent.TYPE_HAUL_ASSIGNED:
@@ -197,7 +200,10 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 			SimEvent.TYPE_HAUL_LOADED:
 				detail = "%s loaded %s at %s" % [fleet_name, goods, planet_name]
 			SimEvent.TYPE_HAUL_DELIVERED:
-				detail = "%s delivered %s to %s" % [fleet_name, goods, planet_name]
+				if int(d.get("source_planet_id", 0)) == -1:
+					detail = "%s manually unloaded %s to %s" % [fleet_name, goods, planet_name]
+				else:
+					detail = "%s delivered %s to %s" % [fleet_name, goods, planet_name]
 			SimEvent.TYPE_HAUL_SKIPPED:
 				detail = "%s: %s" % [fleet_name, str(d.get("reason", ""))]
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]

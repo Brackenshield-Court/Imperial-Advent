@@ -5,6 +5,7 @@ extends VBoxContainer
 signal fleet_selected(fleet_id: int)
 signal move_order_requested(fleet_id: int, destination_system_id: int)
 signal survey_order_requested(fleet_id: int)
+signal logistics_command_queued
 
 var _fleet_list: ItemList
 var _status_label: Label
@@ -16,6 +17,15 @@ var _issue_button: Button
 var _hint_label: Label
 var _survey_button: Button
 var _survey_label: Label
+
+var _mode_button: Button
+var _manual_box: VBoxContainer
+var _manual_planet: OptionButton
+var _manual_resource: OptionButton
+var _manual_amount: SpinBox
+var _load_button: Button
+var _unload_button: Button
+var _manual_hint: Label
 
 var _fleet_ids: Array[int] = []
 var _selected_fleet_id: int = -1
@@ -47,6 +57,7 @@ func _init() -> void:
 	_hauling_label = Label.new()
 	_hauling_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_hauling_label)
+	_build_logistics_controls()
 
 	var ships_title: Label = Label.new()
 	ships_title.text = "Ships"
@@ -138,6 +149,8 @@ func _refresh_selected_fleet(
 	if _selected_fleet_id == -1 or not state.fleets.has(_selected_fleet_id):
 		_status_label.text = "No fleet selected."
 		_hauling_label.text = ""
+		_mode_button.visible = false
+		_manual_box.visible = false
 		_ships_label.text = ""
 		_dest_selector.clear()
 		_dest_system_ids.clear()
@@ -282,6 +295,7 @@ func _refresh_hauling(state: WorldState, fleet: Fleet) -> void:
 		job_text,
 		decision,
 	]
+	_refresh_logistics_controls(state, fleet)
 
 
 func _planet_name(state: WorldState, planet_id: int) -> String:
@@ -390,3 +404,222 @@ func _on_dest_item_selected(index: int) -> void:
 	_selected_dest_id = _dest_system_ids[index]
 	if _cached_state != null and _cached_engine != null:
 		_update_route_preview(_cached_state, _cached_engine)
+
+
+func _build_logistics_controls() -> void:
+	_mode_button = Button.new()
+	_mode_button.name = "AutoHaulToggle"
+	_mode_button.text = "Switch to Auto"
+	_mode_button.pressed.connect(_on_mode_pressed)
+	_mode_button.visible = false
+	add_child(_mode_button)
+
+	_manual_box = VBoxContainer.new()
+	_manual_box.name = "ManualCargoControls"
+	add_child(_manual_box)
+	var title: Label = Label.new()
+	title.text = "Manual Cargo Transfer"
+	_manual_box.add_child(title)
+
+	var row: HFlowContainer = HFlowContainer.new()
+	_manual_box.add_child(row)
+	_manual_planet = OptionButton.new()
+	_manual_planet.name = "ManualCargoPlanet"
+	_manual_planet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_manual_planet.item_selected.connect(_on_manual_planet_selected)
+	row.add_child(_manual_planet)
+	_manual_resource = OptionButton.new()
+	_manual_resource.name = "ManualCargoResource"
+	_manual_resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_manual_resource)
+	_manual_amount = SpinBox.new()
+	_manual_amount.name = "ManualCargoAmount"
+	_manual_amount.min_value = 1
+	_manual_amount.max_value = 1000000
+	_manual_amount.step = 1
+	_manual_amount.value = 1
+	_manual_amount.prefix = "Amount"
+	row.add_child(_manual_amount)
+
+	var buttons: HBoxContainer = HBoxContainer.new()
+	_manual_box.add_child(buttons)
+	_load_button = Button.new()
+	_load_button.name = "ManualLoadButton"
+	_load_button.text = "Load"
+	_load_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_load_button.pressed.connect(_on_manual_transfer.bind(true))
+	buttons.add_child(_load_button)
+	_unload_button = Button.new()
+	_unload_button.name = "ManualUnloadButton"
+	_unload_button.text = "Unload"
+	_unload_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_unload_button.pressed.connect(_on_manual_transfer.bind(false))
+	buttons.add_child(_unload_button)
+	_manual_hint = Label.new()
+	_manual_hint.name = "ManualCargoHint"
+	_manual_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_manual_box.add_child(_manual_hint)
+	_manual_box.visible = false
+
+
+static func _selected_meta(selector: OptionButton) -> String:
+	var index: int = selector.selected
+	if index < 0 or index >= selector.item_count:
+		return ""
+	return str(selector.get_item_metadata(index))
+
+
+static func _fill_options(selector: OptionButton, values: Array[String], captions: Array[String]) -> void:
+	var previous: String = _selected_meta(selector)
+	var same: bool = selector.item_count == values.size()
+	if same:
+		for i: int in values.size():
+			if str(selector.get_item_metadata(i)) != values[i] or selector.get_item_text(i) != captions[i]:
+				same = false
+				break
+	if not same:
+		selector.clear()
+		for i: int in values.size():
+			selector.add_item(captions[i])
+			selector.set_item_metadata(i, values[i])
+	var index: int = values.find(previous)
+	if index >= 0:
+		selector.select(index)
+	elif not values.is_empty():
+		selector.select(0)
+
+
+func _pending_auto_mode(state: WorldState, fleet: Fleet) -> bool:
+	var mode: bool = fleet.auto_haul
+	for cmd: Command in state.command_queue:
+		if cmd.command_type == Command.TYPE_SET_AUTO_HAUL and int(cmd.payload.get("fleet_id", -1)) == fleet.id:
+			mode = bool(cmd.payload.get("enabled", mode))
+	return mode
+
+
+func _refresh_logistics_controls(state: WorldState, fleet: Fleet) -> void:
+	var fuel: int = 0
+	var capacity: int = 0
+	for ship_id: int in fleet.ship_ids:
+		if state.ships.has(ship_id):
+			var ship: Ship = state.ships[ship_id] as Ship
+			fuel += ship.fuel
+			if state.ship_designs.has(ship.design_id):
+				capacity += (state.ship_designs[ship.design_id] as ShipDesign).fuel_capacity
+	var jumps: int = MovementSystem.fleet_max_jumps(state, fleet)
+	var range_text: String = "no fuel required"
+	if jumps >= 0:
+		range_text = "%d jumps (full tank: %d)" % [jumps, MovementSystem.fleet_max_jumps_when_full(state, fleet)]
+	_hauling_label.text = "Mode: %s | Fuel: %d/%d | Range: %s\n%s" % [
+		"Auto" if fleet.auto_haul else "Manual", fuel, capacity, range_text, _hauling_label.text,
+	]
+
+	var next_mode: bool = _pending_auto_mode(state, fleet)
+	_mode_button.visible = true
+	_mode_button.disabled = _cached_engine == null
+	_mode_button.text = "Switch to Manual" if next_mode else "Switch to Auto"
+	var pending: bool = false
+	var pending_transfers: int = 0
+	for cmd: Command in state.command_queue:
+		var fid: Variant = cmd.payload.get("fleet_id", null)
+		if not (fid is int or fid is float) or int(fid) != fleet.id:
+			continue
+		if cmd.command_type == Command.TYPE_SET_AUTO_HAUL:
+			pending = true
+		elif not fleet.auto_haul and cmd.command_type in [Command.TYPE_HAUL_LOAD, Command.TYPE_HAUL_UNLOAD]:
+			pending_transfers += 1
+	if pending:
+		_hauling_label.text += "\nPending: switch to %s" % ("Auto" if next_mode else "Manual")
+
+	var planet_values: Array[String] = []
+	var planet_captions: Array[String] = []
+	if not fleet.auto_haul and not fleet.in_transit:
+		var owned: Array[int] = []
+		if state.systems.has(fleet.system_id):
+			var system: StarSystem = state.systems[fleet.system_id] as StarSystem
+			for planet_id: int in system.planet_ids:
+				if state.planets.has(planet_id):
+					var planet: Planet = state.planets[planet_id] as Planet
+					if planet.owner_id == 1 and planet.system_id == fleet.system_id:
+						owned.append(planet_id)
+		owned.sort()
+		for planet_id: int in owned:
+			planet_values.append(str(planet_id))
+			planet_captions.append(_planet_name(state, planet_id))
+	_manual_box.visible = not planet_values.is_empty()
+	if not _manual_box.visible:
+		return
+	_fill_options(_manual_planet, planet_values, planet_captions)
+	_fill_manual_resources(state, fleet)
+	_manual_hint.text = "Pending manual transfers: %d" % pending_transfers if pending_transfers > 0 else ""
+
+
+func _fill_manual_resources(state: WorldState, fleet: Fleet) -> void:
+	var resources: Array[String] = []
+	var selected: String = _selected_meta(_manual_planet)
+	var planet: Planet = null
+	if selected.is_valid_int() and state.planets.has(int(selected)):
+		planet = state.planets[int(selected)] as Planet
+		for key: Variant in planet.stockpile:
+			if planet.get_stockpile(str(key)) > 0:
+				resources.append(str(key))
+	for key: Variant in fleet.cargo:
+		if int(fleet.cargo[key]) > 0 and not resources.has(str(key)):
+			resources.append(str(key))
+	resources.sort()
+	var captions: Array[String] = []
+	for resource_id: String in resources:
+		var stock: int = planet.get_stockpile(resource_id) if planet != null else 0
+		captions.append("%s (planet %d, cargo %d)" % [resource_id, stock, int(fleet.cargo.get(resource_id, 0))])
+	_fill_options(_manual_resource, resources, captions)
+	_load_button.disabled = _cached_engine == null or resources.is_empty()
+	_unload_button.disabled = _cached_engine == null or fleet.cargo.is_empty()
+
+
+func _selected_fleet() -> Fleet:
+	if _cached_state == null or not _cached_state.fleets.has(_selected_fleet_id):
+		return null
+	return _cached_state.fleets[_selected_fleet_id] as Fleet
+
+
+func _on_manual_planet_selected(_index: int) -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet != null:
+		_fill_manual_resources(_cached_state, fleet)
+
+
+func _on_mode_pressed() -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet == null or _cached_engine == null:
+		return
+	var enable: bool = not _pending_auto_mode(_cached_state, fleet)
+	_cached_engine.enqueue_command(Command.set_auto_haul(_cached_state.tick, 0, fleet.id, enable))
+	_after_logistics_order()
+
+
+func _on_manual_transfer(loading: bool) -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet == null or _cached_engine == null or fleet.auto_haul or fleet.in_transit:
+		return
+	var planet_text: String = _selected_meta(_manual_planet)
+	var resource_id: String = _selected_meta(_manual_resource)
+	if not planet_text.is_valid_int() or resource_id.is_empty():
+		return
+	var amount: int = int(_manual_amount.value)
+	var planet_id: int = int(planet_text)
+	var cmd: Command
+	if loading:
+		cmd = Command.haul_load(_cached_state.tick, 0, fleet.id, planet_id, resource_id, amount)
+	else:
+		cmd = Command.haul_unload(_cached_state.tick, 0, fleet.id, planet_id, resource_id, amount)
+	_cached_engine.enqueue_command(cmd)
+	_after_logistics_order()
+
+
+func _after_logistics_order() -> void:
+	if not logistics_command_queued.get_connections().is_empty():
+		logistics_command_queued.emit()
+	else:
+		var fleet: Fleet = _selected_fleet()
+		if fleet != null:
+			_refresh_hauling(_cached_state, fleet)
