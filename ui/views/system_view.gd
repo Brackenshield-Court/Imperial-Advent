@@ -108,7 +108,7 @@ func refresh(
 			btn.text = "-> %s [%d] (%d ticks)" % [other_sys.name, other_sys.id, lane.travel_ticks]
 			btn.pressed.connect(func() -> void: open_system_requested.emit(other_id))
 		else:
-			btn.text = "-> Unrevealed System (%d ticks)" % lane.travel_ticks
+			btn.text = "-> Unknown system (%d ticks)" % lane.travel_ticks
 			btn.disabled = true
 		_lanes_box.add_child(btn)
 

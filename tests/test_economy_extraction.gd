@@ -404,20 +404,24 @@ func _test_extraction() -> void:
 	var types: Dictionary = {}
 	for p_seed: int in range(1, 13):
 		var sandbox: WorldState = NewGameSetup.create_sandbox(p_seed, 5)
+		var generated_seed: WorldState = WorldState.new(p_seed)
+		GalaxyGenerator.generate(generated_seed, 5)
 		var home: StarSystem = sandbox.systems[sandbox.home_system_id]
-		var expected_home: Planet = sandbox.planets[home.planet_ids[0]]
-		for pid: int in home.planet_ids:
-			var candidate: Planet = sandbox.planets[pid]
-			if int(candidate.deposits.get("titanium_ore", 0)) > 0:
-				expected_home = candidate
-				break
+		var expected_id: int = _expected_home_id(generated_seed)
+		var expected_home: Planet = sandbox.planets[expected_id]
+		_check(
+			expected_home.planet_type in ["rocky", "icy"] and expected_home.size >= 2
+			and expected_home.planetary_slots == expected_home.size + 2
+			and expected_home.orbital_slots == expected_home.size + 1,
+			"Seed %d: starter home planet must have viable type, size, and slots" % p_seed
+		)
 		var owned: int = 0
 		for key: Variant in sandbox.planets:
 			if int((sandbox.planets[key] as Planet).get("owner_id")) == 1:
 				owned += 1
 		_check(owned == 1 and int(expected_home.get("owner_id")) == 1, "Seed %d: wrong starter home planet" % p_seed)
-		_check(expected_home.get("stockpile") == {"titanium": 100, "tungsten": 40, "uranium": 10, "fuel": 80}, "Wrong starter stockpile")
-		var extractor: String = "titanium_mine" if expected_home.planet_type == "rocky" else "orbital_titanium_rig"
+		_check(expected_home.get("stockpile") == {"titanium": 100, "tungsten": 80, "uranium": 10, "fuel": 80}, "Wrong starter stockpile")
+		var extractor: String = "titanium_mine" if expected_home.planet_type in ["rocky", "icy"] else "orbital_titanium_rig"
 		types[expected_home.planet_type] = true
 		_check(
 			_buildings(expected_home).size() == 2 and _building(expected_home, "solar_array") != null and _building(expected_home, extractor) != null,
@@ -446,11 +450,23 @@ func _test_extraction() -> void:
 		if s == null:
 			same = false
 			break
-		same = same and g.planet_type == s.planet_type and g.size == s.size and g.deposits == s.deposits
+		if s.id == _expected_home_id(generated):
+			# Starter setup may adjust only the chosen home planet.
+			same = same and s.owner_id == 1 and s.planet_type in ["rocky", "icy"] and s.size >= 2
+			same = same and s.size == maxi(g.size, 2)
+			for resource: Variant in g.deposits:
+				same = same and s.deposits.get(resource) == g.deposits[resource]
+			var added: int = s.deposits.size() - g.deposits.size()
+			if int(g.deposits.get("titanium_ore", 0)) > 0:
+				same = same and added == 0
+			else:
+				same = same and added == 1 and int(s.deposits.get("titanium_ore", 0)) == 1
+		else:
+			same = same and g.planet_type == s.planet_type and g.size == s.size and g.deposits == s.deposits
 		var expected_slots: int = g.size + 2 if g.planet_type in ["rocky", "icy"] else 0
 		_check(int(g.get("planetary_slots")) == expected_slots, "Generated planet has slots inconsistent with its final type")
 		_check(int(g.get("owner_id")) == 0 and _buildings(g).is_empty(), "Galaxy generation itself must not create an economy")
-	_check(same, "Starter economy must not change generated geography or RNG")
+	_check(same, "Starter economy must preserve generated geography outside the home planet and preserve RNG")
 
 
 func _test_energy() -> void:
@@ -628,6 +644,33 @@ func _test_scale() -> void:
 	_check(_stock(second, "titanium_ore") == second_stopped, "Economy must process only planets in the active set")
 
 
+func _expected_home_id(generated: WorldState) -> int:
+	var home: StarSystem = generated.systems[generated.home_system_id]
+	var rocky: Array[int] = []
+	var icy: Array[int] = []
+	var largest: Planet = null
+	for pid: int in home.planet_ids:
+		var p: Planet = generated.planets[pid]
+		if p.planet_type not in ["rocky", "icy"]:
+			continue
+		if largest == null or p.size > largest.size:
+			largest = p
+		if p.size >= 2:
+			if p.planet_type == "rocky":
+				if int(p.deposits.get("titanium_ore", 0)) > 0:
+					return p.id
+				rocky.append(p.id)
+			else:
+				icy.append(p.id)
+	if not rocky.is_empty():
+		return rocky[0]
+	if not icy.is_empty():
+		return icy[0]
+	if largest != null:
+		return largest.id
+	return home.planet_ids[0]
+
+
 func _home_planet(state: WorldState) -> Planet:
 	if not state.systems.has(state.home_system_id):
 		return null
@@ -745,6 +788,8 @@ func _test_planet_view() -> void:
 
 func _create_brownout(engine: SimulationEngine, home: Planet) -> void:
 	var building_id: String = "titanium_mine" if home.planet_type == "rocky" else "orbital_titanium_rig"
+	if home.planet_type == "icy":
+		building_id = "fuel_synthesizer"
 	for _i: int in 6:
 		_queue(engine, home.id, building_id)
 	engine.step()

@@ -23,6 +23,7 @@ var _dest_system_ids: Array[int] = []
 var _selected_dest_id: int = -1
 var _cached_state: WorldState = null
 var _cached_engine: SimulationEngine = null
+var _reveal_all: bool = true
 
 
 func _init() -> void:
@@ -93,9 +94,11 @@ func refresh(
 	engine: SimulationEngine,
 	visible_system_ids: Array[int],
 	selected_fleet_id: int,
-	paused: bool
+	paused: bool,
+	reveal_all: bool = true
 ) -> void:
 	_cached_state = state
+	_reveal_all = reveal_all
 	_cached_engine = engine
 	_selected_fleet_id = selected_fleet_id
 
@@ -206,7 +209,7 @@ func _refresh_selected_fleet(
 		var sys: StarSystem = state.systems[sys_id]
 		var idx: int = _dest_system_ids.size()
 		_dest_system_ids.append(sys_id)
-		_dest_selector.add_item("[%d] %s" % [sys.id, sys.name], sys_id)
+		_dest_selector.add_item("[%d] %s" % [sys.id, _system_name(state, sys_id)], sys_id)
 		if sys_id == prev_dest:
 			matched_idx = idx
 
@@ -283,7 +286,10 @@ func _refresh_hauling(state: WorldState, fleet: Fleet) -> void:
 
 func _planet_name(state: WorldState, planet_id: int) -> String:
 	if state.planets.has(planet_id):
-		return (state.planets[planet_id] as Planet).name
+		var planet: Planet = state.planets[planet_id] as Planet
+		if not _reveal_all and not state.system_knowledge.is_empty() and state.get_system_knowledge(planet.system_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			return "Unknown system"
+		return planet.name
 	return "Planet %d" % planet_id
 
 
@@ -297,9 +303,10 @@ func _update_route_preview(state: WorldState, engine: SimulationEngine) -> void:
 	var origin_id: int = fleet.destination_system_id if fleet.in_transit else fleet.system_id
 
 	if fleet.in_transit and _selected_dest_id == fleet.destination_system_id:
-		_preview_label.text = "Reroute: Stop at %s after current jump (arrives tick %d)" % [
+		_preview_label.text = "Reroute: Stop at %s after current jump (arrives tick %d)\n%s" % [
 			_system_name(state, fleet.destination_system_id),
 			fleet.arrival_tick,
+			_fuel_preview(state, fleet, 0),
 		]
 		_issue_button.disabled = false
 		return
@@ -318,13 +325,24 @@ func _update_route_preview(state: WorldState, engine: SimulationEngine) -> void:
 		hop_names.append(_system_name(state, to_id))
 
 	var prefix: String = "Reroute after %s: " % _system_name(state, origin_id) if fleet.in_transit else "Route: "
-	_preview_label.text = "%s%s (%d hops, %d ticks)" % [
+	_preview_label.text = "%s%s (%d hops, %d ticks)\n%s" % [
 		prefix,
 		" -> ".join(hop_names),
 		route.size(),
 		total_ticks,
+		_fuel_preview(state, fleet, route.size()),
 	]
-	_issue_button.disabled = false
+	var max_jumps: int = MovementSystem.fleet_max_jumps(state, fleet)
+	_issue_button.disabled = max_jumps >= 0 and route.size() > max_jumps
+
+
+func _fuel_preview(state: WorldState, fleet: Fleet, hops: int) -> String:
+	var max_jumps: int = MovementSystem.fleet_max_jumps(state, fleet)
+	if max_jumps < 0:
+		return "No fuel required"
+	if hops > max_jumps:
+		return "Insufficient fuel: route needs %d hops; weakest ship has range of %d jumps" % [hops, max_jumps]
+	return "Fuel sufficient: route needs %d hops; weakest ship has range of %d jumps" % [hops, max_jumps]
 
 
 func select_destination_system(system_id: int) -> void:
@@ -342,7 +360,7 @@ func get_route_preview_text() -> String:
 
 
 func issue_move_order() -> void:
-	if _selected_fleet_id == -1 or _selected_dest_id == -1:
+	if _selected_fleet_id == -1 or _selected_dest_id == -1 or _issue_button.disabled:
 		return
 	move_order_requested.emit(_selected_fleet_id, _selected_dest_id)
 
@@ -353,6 +371,8 @@ func show_queued_hint(target_tick: int) -> void:
 
 func _system_name(state: WorldState, sys_id: int) -> String:
 	if state.systems.has(sys_id):
+		if not _reveal_all and not state.system_knowledge.is_empty() and state.get_system_knowledge(sys_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			return "Unknown system"
 		return (state.systems[sys_id] as StarSystem).name
 	return "System %d" % sys_id
 

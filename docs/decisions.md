@@ -313,3 +313,19 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
 
 5. **Activity scaling**
    - `SimulationEngine` tracks `_surveying_fleet_ids`, rebuilt in `set_state()` from fleets with survey ticks remaining. The exploration phase visits only those fleets, and arrival handling visits only the arrived system and its lanes.
+
+## Decisions of 2026-12-30 (post-Slice-8 playtest fixes)
+
+1. **Homeworld viability — MVP default, flagged for project-owner review after Slice 8**
+   - `NewGameSetup.create_sandbox()` selects the home planet among rocky and icy planets of size 2 or greater. Within that group it prefers the first rocky planet with an existing titanium deposit, then the first rocky planet, then the first icy planet.
+   - If no such planet exists, it selects the largest rocky or icy planet (the first one on a tie), or otherwise the first planet.
+   - If the chosen planet is not rocky or icy, or has size below 2, it becomes rocky with size at least 2, `size + 2` planetary slots, and `size + 1` orbital slots.
+   - Every home planet receives a titanium deposit of richness 1 if it has none, and starts with one solar array and one titanium mine. An icy home planet receives this titanium mine only as a starter exception; normal construction rules for titanium mines remain unchanged.
+   - Supersedes: Slice 5 decision 5, which selected the first home-system planet with titanium ore. `GalaxyGenerator.generate()` is unchanged.
+   - Starter tungsten increases from 40 to 80. The minimum tungsten needed to build a component factory and shipyard and then a TEST-scout is 49, and the component factory continuously consumes tungsten, so 40 left the seed 1 home planet unable to finish its first ship. With 80, the first ship still depends on accumulating refined titanium before building the factory and ordering the shipyard and ship promptly.
+2. **Fog of war navigation and display**
+   - With `Debug: Reveal Galaxy` off, unknown systems cannot be opened, and planets can be opened only in explored or surveyed systems. The top-bar Planet button is disabled when no accessible planet is selected.
+   - The event log names unknown systems `Unknown system`, and GalaxyView shows only the number of visible systems.
+   - Hidden deposits now read `Unrevealed — survey this system to reveal deposits`.
+3. **Fuel preview**
+   - FleetPanel shows the route's required hops against the weakest ship's range and disables `Issue Move Order` when fuel is insufficient.

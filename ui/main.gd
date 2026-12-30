@@ -275,8 +275,22 @@ func is_planet_deposits_visible(system_id: int) -> bool:
 	return debug_reveal_all or state.get_system_knowledge(system_id) == ExplorationSystem.KNOWLEDGE_SURVEYED
 
 
+func _can_view_system_planets(system_id: int) -> bool:
+	if debug_reveal_all:
+		return true
+	if state == null:
+		return false
+	return ExplorationSystem.knowledge_rank(state.get_system_knowledge(system_id)) >= ExplorationSystem.knowledge_rank(ExplorationSystem.KNOWLEDGE_EXPLORED)
+
+
+func _can_view_planet(planet_id: int) -> bool:
+	if state == null or not state.planets.has(planet_id):
+		return false
+	return _can_view_system_planets((state.planets[planet_id] as Planet).system_id)
+
+
 func _sync_selected_planet_to_system(system_id: int) -> void:
-	if state == null or not state.systems.has(system_id):
+	if state == null or not state.systems.has(system_id) or not _can_view_system_planets(system_id):
 		selected_planet_id = -1
 		return
 	var sys: StarSystem = state.systems[system_id]
@@ -297,6 +311,10 @@ func set_debug_reveal_all(enabled: bool) -> void:
 			_sync_selected_planet_to_system(selected_system_id)
 			if active_view == "system" or active_view == "planet":
 				active_view = "galaxy"
+		elif not _can_view_system_planets(selected_system_id) or (selected_planet_id != -1 and not _can_view_planet(selected_planet_id)):
+			_sync_selected_planet_to_system(selected_system_id)
+			if active_view == "planet":
+				active_view = "system"
 	_refresh_ui()
 
 
@@ -330,19 +348,20 @@ func show_galaxy_view() -> void:
 
 
 func open_system(system_id: int) -> void:
+	if not debug_reveal_all and state.get_system_knowledge(system_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+		_refresh_ui()
+		return
 	if state.systems.has(system_id):
 		selected_system_id = system_id
-		var sys: StarSystem = state.systems[system_id]
-		if not sys.planet_ids.is_empty():
-			if not sys.planet_ids.has(selected_planet_id):
-				selected_planet_id = sys.planet_ids[0]
-		else:
-			selected_planet_id = -1
+		_sync_selected_planet_to_system(system_id)
 	active_view = "system"
 	_refresh_ui()
 
 
 func open_planet(planet_id: int) -> void:
+	if not debug_reveal_all and not _can_view_planet(planet_id):
+		_refresh_ui()
+		return
 	if state.planets.has(planet_id):
 		selected_planet_id = planet_id
 		var planet: Planet = state.planets[planet_id]
@@ -400,6 +419,14 @@ func _refresh_ui() -> void:
 	_seed_label.text = "Seed: %d" % state.seed
 	_refresh_time_controls()
 
+	if not debug_reveal_all:
+		if selected_planet_id != -1 and not _can_view_planet(selected_planet_id):
+			selected_planet_id = -1
+			if active_view == "planet":
+				active_view = "galaxy"
+		if selected_planet_id == -1 and _can_view_system_planets(selected_system_id):
+			_sync_selected_planet_to_system(selected_system_id)
+
 	var visible_ids: Array[int] = get_visible_system_ids()
 	var visible_set: Dictionary = {}
 	for sys_id: int in visible_ids:
@@ -414,6 +441,7 @@ func _refresh_ui() -> void:
 	for view_key: Variant in _view_buttons.keys():
 		var btn: Button = _view_buttons[view_key] as Button
 		btn.button_pressed = (str(view_key) == active_view)
+	(_view_buttons["planet"] as Button).disabled = not _can_view_planet(selected_planet_id)
 
 	_update_breadcrumb()
 
@@ -439,8 +467,8 @@ func _refresh_ui() -> void:
 	elif active_view == "ship_classes":
 		ship_classes_view.refresh(state)
 
-	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused)
-	event_log_panel.refresh(state)
+	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused, debug_reveal_all)
+	event_log_panel.refresh(state, debug_reveal_all)
 
 
 func _update_breadcrumb() -> void:

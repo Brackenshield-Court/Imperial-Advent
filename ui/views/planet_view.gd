@@ -124,7 +124,7 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 	_refresh_shipyard_controls(state, planet)
 
 	if not deposits_visible:
-		_deposits_label.text = "Unrevealed — enable Debug Reveal"
+		_deposits_label.text = "Unrevealed — survey this system to reveal deposits"
 		return
 
 	if planet.deposits.is_empty():

@@ -59,10 +59,13 @@ func refresh(
 	_listed_system_ids.sort()
 	_selected_system_id = selected_id
 
-	_header_label.text = "Galaxy Systems (%d visible / %d total)" % [
-		_listed_system_ids.size(),
-		state.systems.size(),
-	]
+	if _reveal_all:
+		_header_label.text = "Galaxy Systems (%d visible / %d total)" % [
+			_listed_system_ids.size(),
+			state.systems.size(),
+		]
+	else:
+		_header_label.text = "Galaxy (%d visible)" % _listed_system_ids.size()
 
 	var fleet_counts: Dictionary = {}
 	for fleet_key: Variant in state.fleets.keys():

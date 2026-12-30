@@ -9,6 +9,7 @@ var _log_list: ItemList
 var _displayed_entries: Array[String] = []
 var _last_state: WorldState = null
 var _building_defs: Dictionary = {}
+var _reveal_all: bool = true
 
 
 func _init() -> void:
@@ -42,15 +43,16 @@ func set_show_pass_through(enabled: bool) -> void:
 	if _filter_checkbox.button_pressed != enabled:
 		_filter_checkbox.button_pressed = enabled
 	if _last_state != null:
-		refresh(_last_state)
+		refresh(_last_state, _reveal_all)
 
 
 func get_displayed_entries() -> Array[String]:
 	return _displayed_entries.duplicate()
 
 
-func refresh(state: WorldState) -> void:
+func refresh(state: WorldState, reveal_all: bool = true) -> void:
 	_last_state = state
+	_reveal_all = reveal_all
 	_displayed_entries.clear()
 	_log_list.clear()
 
@@ -251,6 +253,8 @@ func _hauling_planet_name(state: WorldState, planet_id: int) -> String:
 
 func _sys_name(state: WorldState, sys_id: int) -> String:
 	if state.systems.has(sys_id):
+		if not _reveal_all and not state.system_knowledge.is_empty() and state.get_system_knowledge(sys_id) == ExplorationSystem.KNOWLEDGE_UNKNOWN:
+			return "Unknown system"
 		return (state.systems[sys_id] as StarSystem).name
 	return "System %d" % sys_id
 
@@ -258,4 +262,4 @@ func _sys_name(state: WorldState, sys_id: int) -> String:
 func _on_filter_toggled(pressed: bool) -> void:
 	show_pass_through = pressed
 	if _last_state != null:
-		refresh(_last_state)
+		refresh(_last_state, _reveal_all)
