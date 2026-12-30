@@ -59,3 +59,90 @@ static func _setup_home_planet(state: WorldState) -> void:
 			continue
 		EconomySystem.create_building(state, home_planet, def)
 	EconomySystem.update_energy(home_planet, defs)
+
+
+static func create_hauling_prototype(p_seed: int = 1, system_count: int = 30) -> WorldState:
+	var state: WorldState = create_sandbox(p_seed, system_count)
+	if not state.systems.has(state.home_system_id):
+		return state
+	var home: StarSystem = state.systems[state.home_system_id]
+	var extractor: Planet = null
+	for planet_id: int in home.planet_ids:
+		var planet: Planet = state.planets[planet_id]
+		if planet.owner_id == 1:
+			extractor = planet
+			break
+	if extractor == null:
+		push_error("NewGameSetup: hauling prototype requires a home planet")
+		return state
+
+	var neighbors: Dictionary = {}
+	for lane_id: int in home.lane_ids:
+		if state.lanes.has(lane_id):
+			var lane: Lane = state.lanes[lane_id]
+			var other: int = lane.other_system(home.id)
+			if other != -1 and state.systems.has(other):
+				neighbors[other] = true
+
+	var neighbor_ids: Array = neighbors.keys()
+	neighbor_ids.sort()
+	var candidates: Array[Planet] = []
+	for neighbor_key: Variant in neighbor_ids:
+		var system: StarSystem = state.systems[neighbor_key]
+		for planet_id: int in system.planet_ids:
+			var planet: Planet = state.planets[planet_id]
+			if planet.owner_id == 0:
+				candidates.append(planet)
+	candidates.sort_custom(func(a: Planet, b: Planet) -> bool: return a.id < b.id)
+	var refinery: Planet = null
+	for planet: Planet in candidates:
+		if planet.planet_type == "rocky" or planet.planet_type == "icy":
+			refinery = planet
+			break
+	if refinery == null:
+		if candidates.is_empty():
+			push_error("NewGameSetup: hauling prototype requires a neighboring planet")
+			return state
+		refinery = candidates[0]
+
+	extractor.name = "Extractor World"
+	extractor.stockpile["titanium_ore"] = 120
+	extractor.stock_targets = {"titanium_ore": 20}
+	extractor.stock_priorities = {"titanium_ore": 1}
+
+	refinery.name = "Refinery World"
+	refinery.owner_id = 1
+	refinery.stockpile["titanium_ore"] = 0
+	refinery.stock_targets = {"titanium_ore": 60}
+	refinery.stock_priorities = {"titanium_ore": 2}
+	var defs: Dictionary = ContentLoader.load_buildings()
+	for building_id: String in ["solar_array", "ore_refinery"]:
+		if not defs.has(building_id):
+			push_error("NewGameSetup: missing building '%s'" % building_id)
+			continue
+		var building: BuildingInstance = EconomySystem.create_building(
+			state, refinery, defs[building_id] as Dictionary
+		)
+		if building_id == "ore_refinery":
+			building.recipe_id = "refine_titanium"
+	EconomySystem.update_energy(refinery, defs)
+
+	var design_id: int = _next_id(state.ship_designs)
+	var weapons: Array[String] = []
+	var design: ShipDesign = ShipDesign.new(design_id, "TEST-hauler", 100.0, 1.0, weapons, 50)
+	state.ship_designs[design.id] = design
+	for i: int in 2:
+		var ship_id: int = _next_id(state.ships)
+		var fleet_id: int = _next_id(state.fleets)
+		state.ships[ship_id] = Ship.new(ship_id, "TEST-hauler %d" % (i + 1), design.id)
+		var fleet: Fleet = Fleet.new(fleet_id, "Hauler %d" % (i + 1), home.id, [ship_id])
+		fleet.auto_haul = true
+		state.fleets[fleet.id] = fleet
+	return state
+
+
+static func _next_id(registry: Dictionary) -> int:
+	var next_id: int = 1
+	for key: Variant in registry:
+		next_id = maxi(next_id, int(key) + 1)
+	return next_id

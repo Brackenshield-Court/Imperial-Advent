@@ -12,6 +12,12 @@ const TYPE_BUILDING_RESUMED: String = "BuildingResumed"
 const TYPE_CONSTRUCTION_QUEUED: String = "ConstructionQueued"
 const TYPE_CONSTRUCTION_COMPLETED: String = "ConstructionCompleted"
 const TYPE_RECIPE_CHANGED: String = "RecipeChanged"
+const TYPE_STOCK_TARGET_SET: String = "StockTargetSet"
+const TYPE_AUTO_HAUL_CHANGED: String = "AutoHaulChanged"
+const TYPE_HAUL_ASSIGNED: String = "HaulAssigned"
+const TYPE_HAUL_LOADED: String = "HaulLoaded"
+const TYPE_HAUL_DELIVERED: String = "HaulDelivered"
+const TYPE_HAUL_SKIPPED: String = "HaulSkipped"
 
 var tick: int = 0
 var event_type: String = ""

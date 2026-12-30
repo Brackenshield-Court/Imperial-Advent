@@ -616,7 +616,15 @@ func _test_end_to_end() -> void:
 			if int(ev.data["system_id"]) == dst.system_id:
 				crossed = true
 		_check(crossed, "%s never crossed to Refinery World" % f.name)
-		_check(_decision(f).begins_with("Skipped:"), "%s should finish by explaining why it skipped" % f.name)
+		# Continuous extraction and refining can leave a hauler working at the final tick.
+		_check(not _decision(f).is_empty(), "%s has no final decision" % f.name)
+		_check(not _events(state.event_log, "HaulSkipped", f.id).is_empty(), "%s recorded no skipped decision" % f.name)
+
+	var satisfied_skip: bool = false
+	for ev: SimEvent in _events(state.event_log, "HaulSkipped"):
+		if str(ev.data.get("reason", "")) == "Skipped: no unmet stock targets":
+			satisfied_skip = true
+	_check(satisfied_skip, "Prototype must explain when Refinery World's demand is satisfied")
 
 	var total_delivered: int = 0
 	var first_delivery: int = -1

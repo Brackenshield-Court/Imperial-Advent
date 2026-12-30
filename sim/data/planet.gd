@@ -17,6 +17,8 @@ var owner_id: int = 0
 var planetary_slots: int = 0
 var orbital_slots: int = 0
 var stockpile: Dictionary = {}
+var stock_targets: Dictionary = {}
+var stock_priorities: Dictionary = {}
 var buildings: Array[BuildingInstance] = []
 var construction_queue: Array[ConstructionItem] = []
 var energy_produced: int = 0
@@ -113,6 +115,18 @@ func to_dict() -> Dictionary:
 	for item: ConstructionItem in construction_queue:
 		serialized_construction.append(item.to_dict())
 
+	var sorted_targets: Dictionary = {}
+	var target_keys: Array = stock_targets.keys()
+	target_keys.sort()
+	for key: Variant in target_keys:
+		sorted_targets[str(key)] = int(stock_targets[key])
+
+	var sorted_priorities: Dictionary = {}
+	var priority_keys: Array = stock_priorities.keys()
+	priority_keys.sort()
+	for key: Variant in priority_keys:
+		sorted_priorities[str(key)] = int(stock_priorities[key])
+
 	return {
 		"id": id,
 		"name": name,
@@ -125,6 +139,8 @@ func to_dict() -> Dictionary:
 		"planetary_slots": planetary_slots,
 		"orbital_slots": orbital_slots,
 		"stockpile": sorted_stockpile,
+		"stock_targets": sorted_targets,
+		"stock_priorities": sorted_priorities,
 		"buildings": serialized_buildings,
 		"construction_queue": serialized_construction,
 		"energy_produced": energy_produced,
