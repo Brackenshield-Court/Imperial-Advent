@@ -531,6 +531,8 @@ func _step_shipyard(
 	}))
 
 
+## Refuelling may use every unit of local fuel, including the refuel reserve,
+## which only protects fuel from commercial hauling.
 func step_refuelling(
 	state: WorldState,
 	idle_fleet_ids: Dictionary = {},

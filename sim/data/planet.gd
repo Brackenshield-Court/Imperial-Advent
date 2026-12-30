@@ -18,6 +18,8 @@ var planetary_slots: int = 0
 var orbital_slots: int = 0
 var stockpile: Dictionary = {}
 var stock_targets: Dictionary = {}
+var stock_keep: Dictionary = {}
+var refuel_reserve: int = 0
 var stock_priorities: Dictionary = {}
 var buildings: Array[BuildingInstance] = []
 var construction_queue: Array[ConstructionItem] = []
@@ -95,6 +97,22 @@ func get_stockpile(resource_id: String) -> int:
 	return int(stockpile.get(resource_id, 0))
 
 
+func get_stock_keep(resource_id: String) -> int:
+	if stock_keep.has(resource_id):
+		return int(stock_keep[resource_id])
+	return int(stock_targets.get(resource_id, 0))
+
+
+func get_commerce_floor(resource_id: String) -> int:
+	if resource_id == "fuel":
+		return maxi(get_stock_keep(resource_id), refuel_reserve)
+	return get_stock_keep(resource_id)
+
+
+func has_stock_policy(resource_id: String) -> bool:
+	return stock_targets.has(resource_id) or stock_keep.has(resource_id)
+
+
 func to_dict() -> Dictionary:
 	var sorted_deposits: Dictionary = {}
 	var res_keys: Array = deposits.keys()
@@ -126,6 +144,12 @@ func to_dict() -> Dictionary:
 	for key: Variant in target_keys:
 		sorted_targets[str(key)] = int(stock_targets[key])
 
+	var sorted_keep: Dictionary = {}
+	var keep_keys: Array = stock_keep.keys()
+	keep_keys.sort()
+	for key: Variant in keep_keys:
+		sorted_keep[str(key)] = int(stock_keep[key])
+
 	var sorted_priorities: Dictionary = {}
 	var priority_keys: Array = stock_priorities.keys()
 	priority_keys.sort()
@@ -145,6 +169,8 @@ func to_dict() -> Dictionary:
 		"orbital_slots": orbital_slots,
 		"stockpile": sorted_stockpile,
 		"stock_targets": sorted_targets,
+		"stock_keep": sorted_keep,
+		"refuel_reserve": refuel_reserve,
 		"stock_priorities": sorted_priorities,
 		"buildings": serialized_buildings,
 		"construction_queue": serialized_construction,

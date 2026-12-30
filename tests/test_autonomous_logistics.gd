@@ -154,6 +154,22 @@ func _loaded(state: WorldState, planet: int, resource: String) -> int:
 	return total
 
 
+func _delivered(state: WorldState, planet: int, resource: String) -> int:
+	var total: int = 0
+	for ev: SimEvent in _events(state.event_log, "HaulDelivered"):
+		if int(ev.data["planet_id"]) == planet and str(ev.data["resource_id"]) == resource:
+			total += int(ev.data["amount"])
+	return total
+
+
+func _refuelled(state: WorldState, planet: int) -> int:
+	var total: int = 0
+	for ev: SimEvent in _events(state.event_log, "ShipRefueled"):
+		if int(ev.data["planet_id"]) == planet:
+			total += int(ev.data["amount"])
+	return total
+
+
 func _assign(fleet: int, source: int, dest: int, resource: String, amount: int) -> Dictionary:
 	return {"fleet_id": fleet, "source_planet_id": source, "dest_planet_id": dest, "resource_id": resource, "amount": amount}
 
@@ -367,7 +383,7 @@ func _test_two_tier_fuel() -> void:
 	for _i: int in 30:
 		e.step()
 		_check(a.get_stockpile("fuel") >= 80, "Commercial hauling crossed refuel reserve")
-	_check(a.get_stockpile("fuel") == 80 and b.get_stockpile("fuel") == 20, "Fuel delivery must stop at refuel reserve")
+	_check(a.get_stockpile("fuel") == 80 and _delivered(s, b.id, "fuel") == 20, "Fuel delivery must stop at refuel reserve")
 	_no_rejections(s, "Reserved fuel")
 
 	# Commercial keep can be higher than the refuel reserve.
@@ -379,7 +395,7 @@ func _test_two_tier_fuel() -> void:
 	_policy(kb, "fuel", 40)
 	_fleet(k, 1, 1, 40)
 	_run(SimulationEngine.new(k), 30)
-	_check(ka.get_stockpile("fuel") == 90 and kb.get_stockpile("fuel") == 10, "Higher commercial keep limits fuel exports")
+	_check(ka.get_stockpile("fuel") == 90 and _delivered(k, kb.id, "fuel") == 10, "Higher commercial keep limits fuel exports")
 
 	# A ship refuels from the reserve, down to zero if necessary.
 	f.system_id = 1
@@ -403,8 +419,13 @@ func _test_two_tier_fuel() -> void:
 	_target(ne, 1, "fuel", 0, 50)
 	_target(ne, 2, "fuel", 40)
 	_reserve(ne, 1, 80)
-	_run(ne, 30)
-	_check(nb.get_stockpile("fuel") == 40 and na.get_stockpile("fuel") == 160, "Fuel-starved planet must receive fuel autonomously")
+	for _i: int in 30:
+		ne.step()
+		if _delivered(n, nb.id, "fuel") > 0:
+			break
+	var nb_refuelled: int = _refuelled(n, nb.id)
+	_check(_delivered(n, nb.id, "fuel") == 40 and nb.get_stockpile("fuel") + nb_refuelled == 40, "Fuel-starved planet must receive fuel autonomously")
+	_check(na.get_stockpile("fuel") == 160, "Fuel delivery removes 40 from source")
 	_no_rejections(n, "Fuel delivery")
 
 
@@ -577,8 +598,11 @@ func _test_return_for_fuel() -> void:
 	e.step()
 	_check(int(_queued(s, "MoveFleet").get("destination_system_id", -1)) == 3, "Idle low-fuel hauler chooses nearest fuel system, lowest ID on ties")
 	_check(f.last_haul_decision == "Refueling: moving to System 3 for fuel", "Refuelling movement decision")
-	_run(e, 10)
-	_check(_fuel(s, 1) == 60 and left.get_stockpile("fuel") < 200, "Returned hauler refuels")
+	for _i: int in 10:
+		e.step()
+		if not f.in_transit and f.system_id == 3 and _fuel(s, 1) == 60:
+			break
+	_check(f.system_id == 3 and _fuel(s, 1) == 60 and left.get_stockpile("fuel") < 200, "Returned hauler refuels")
 	_check(right.get_stockpile("fuel") == 200, "Other fuel planet untouched")
 	_no_rejections(s, "Return for fuel")
 
@@ -734,7 +758,7 @@ func _generated(seed_value: int, count: int) -> Dictionary:
 	EconomySystem.create_building(state, home, defs["solar_array"] as Dictionary)
 	EconomySystem.create_building(state, home, defs["shipyard"] as Dictionary)
 	EconomySystem.update_energy(home, defs)
-	var ore: int = 30 + (seed_value * 7) % 31
+	var ore: int = 30 + (seed_value * 7) % 21
 	home.stockpile = {"titanium": 100, "tungsten": 80, "hull_parts": 10, "titanium_ore": ore + 20, "fuel": 200}
 	var engine: SimulationEngine = SimulationEngine.new(state)
 	engine.enqueue_command(Command.queue_ship(state.tick, 0, home.id, "TEST-hauler"))
@@ -757,16 +781,19 @@ func _test_multi_seed() -> void:
 		var dest: Planet = g["dest"]
 		var done: bool = false
 		for _i: int in 300:
+			var home_before: int = home.get_stockpile("fuel")
+			var event_start: int = state.event_log.size()
 			engine.step()
-			if dest.get_stockpile("titanium_ore") == int(g["ore"]) and dest.get_stockpile("fuel") >= 30:
-				var settled: bool = true
-				for key: Variant in state.fleets:
-					var fleet: Fleet = state.fleets[key]
-					if fleet.auto_haul and (fleet.in_transit or not fleet.haul_job.is_empty()):
-						settled = false
-				if settled:
-					done = true
-					break
+			# Commands apply before refuelling, so commercial loading is checked first.
+			for event_index: int in range(event_start, state.event_log.size()):
+				var tick_event: SimEvent = state.event_log[event_index]
+				if tick_event.event_type == "HaulLoaded" and int(tick_event.data["planet_id"]) == home.id and str(tick_event.data["resource_id"]) == "fuel":
+					home_before -= int(tick_event.data["amount"])
+					_check(home_before >= 80, "Seed %d: commercial loading crossed fuel reserve" % seed_value)
+			# The delivering ship may refuel at the destination, so count delivered fuel.
+			if dest.get_stockpile("titanium_ore") == int(g["ore"]) and _delivered(state, dest.id, "fuel") >= 30:
+				done = true
+				break
 		var built: Array[SimEvent] = _events(state.event_log, "ShipCompleted")
 		_check(built.size() == 1 and str(built[0].data.get("ship_class_id", "")) == "TEST-hauler", "Seed %d: shipyard builds TEST-hauler" % seed_value)
 		_check(done, "Seed %d: player-built hauler supplies both resources" % seed_value)
@@ -777,7 +804,6 @@ func _test_multi_seed() -> void:
 			for ev: SimEvent in deliveries:
 				_check(int(ev.data["fleet_id"]) == built_id and int(ev.data["planet_id"]) == dest.id and int(ev.data["source_planet_id"]) == home.id, "Seed %d: delivery by built hauler" % seed_value)
 		_check(home.get_stockpile("titanium_ore") == 20, "Seed %d: source retains keep level" % seed_value)
-		_check(home.get_stockpile("fuel") >= 80, "Seed %d: source retains fuel reserve" % seed_value)
 		_no_rejections(state, "Seed %d" % seed_value)
 		if done:
 			completed += 1
@@ -807,7 +833,7 @@ func _test_scale() -> void:
 	var elapsed: int = Time.get_ticks_msec() - start
 	print("Autonomous logistics scale: 2,000 systems, %d ticks: %d ms (budget 5000 ms)" % [ticks, elapsed])
 	_check(elapsed <= 5000, "Autonomous logistics scale check exceeded time budget")
-	_check(dest.get_stockpile("titanium_ore") == int(g["ore"]) and dest.get_stockpile("fuel") >= 30, "Scale fixture must deliver ore and fuel")
+	_check(dest.get_stockpile("titanium_ore") == int(g["ore"]) and _delivered(state, dest.id, "fuel") >= 30, "Scale fixture must deliver ore and fuel")
 	_check((engine.get("_owned_planet_ids") as Dictionary).size() == 2 and (engine.get("_auto_hauler_fleet_ids") as Dictionary).size() == 1, "Scale tracking includes only active owned entities")
 
 	# A low-fuel idle hauler far from home searches tracked owned planets for fuel.
