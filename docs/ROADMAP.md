@@ -65,11 +65,11 @@ Done when a fleet crosses several systems, a redirected fleet finishes its curre
 
 Done when the player can run a fleet across the galaxy from the window, and a headless UI smoke test loads the main scene and runs a few frames.
 
-### Slice 5: Stockpiles and extraction
+### Slice 5: Stockpiles and extraction (done)
 
 - Data-file definitions for resources and buildings: titanium, tungsten, uranium (ore and refined) and volatiles.
 - Per-planet stockpiles and extraction buildings that produce from deposits.
-- Resources are unevenly distributed, and buildings use planetary or orbital slots. Add energy generation and upkeep here or in Slice 6, once the project owner settles how they work.
+- Resources are unevenly distributed, and buildings use planetary or orbital slots. Energy generation and daily upkeep use provisional MVP defaults pending project-owner review after Slice 8.
 
 Done when a planet's stockpile grows as expected and the planet view shows it.
 
@@ -167,9 +167,9 @@ Combat and veterancy, opponent AI, currency and prices, population, research, ad
 
 ## Open questions
 
-- **Energy:** how energy is generated, shared, stored and consumed, and what reactors or power stations consume. Needed for Slices 5–6.
-- **Upkeep:** what upkeep consumes and what incurs it.
-- **Orbital slots:** which buildings use orbital slots and which use planetary slots.
+- **Energy:** Slice 5 uses local, instantaneous, unstored energy from solar arrays and uranium-consuming fission reactors as a provisional MVP default. Pending project-owner review after Slice 8; energy sharing and storage remain undecided.
+- **Upkeep:** Slice 5 charges fission reactors 1 uranium per 24 ticks as a provisional MVP default. Pending project-owner review after Slice 8.
+- **Orbital slots:** Slice 5 defines provisional planetary and orbital buildings and slot counts. Pending project-owner review after Slice 8.
 - **Recipes:** the specific recipes and quantities.
 - **Depletion:** deferred. Undecided whether deposits run out or decline.
 - **Armour:** whether to leave armour out until combat exists or give it another use.

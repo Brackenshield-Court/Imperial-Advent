@@ -5,6 +5,7 @@ const TEMP_CONTENT: String = "user://test_economy_extraction_content.json"
 const TICK_BUDGET_MS: int = 2000
 
 var failures: Array[String] = []
+var _ui_pending: bool = false
 
 
 func _initialize() -> void:
@@ -19,8 +20,15 @@ func _initialize() -> void:
 	_test_upkeep()
 	_test_active_planet_order()
 	_test_scale()
-	_test_planet_view()
-	_finish()
+	_ui_pending = true
+
+
+func _process(_delta: float) -> bool:
+	if _ui_pending:
+		_ui_pending = false
+		_test_planet_view()
+		_finish()
+	return true
 
 
 func _finish() -> void:
@@ -678,9 +686,10 @@ func _test_planet_view() -> void:
 		"PlanetView must show extractor output, got: %s" % text
 	)
 	_check(not text.contains("coming in Slices"), "PlanetView must replace the old placeholder")
-	var fuel_pos: int = text.find("fuel: 80")
-	var titanium_pos: int = text.find("titanium: 100")
-	var ore_pos: int = text.find("titanium_ore:")
+	var stock_text: String = text.get_slice("Stockpile", 1).get_slice("Buildings", 0)
+	var fuel_pos: int = stock_text.find("fuel: 80")
+	var titanium_pos: int = stock_text.find("titanium: 100")
+	var ore_pos: int = stock_text.find("titanium_ore:")
 	_check(fuel_pos >= 0 and fuel_pos < titanium_pos and titanium_pos < ore_pos, "PlanetView stockpile must be sorted")
 
 	var engine: SimulationEngine = main.get("engine") as SimulationEngine

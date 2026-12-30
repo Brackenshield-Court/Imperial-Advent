@@ -8,6 +8,7 @@ var _filter_checkbox: CheckBox
 var _log_list: ItemList
 var _displayed_entries: Array[String] = []
 var _last_state: WorldState = null
+var _building_defs: Dictionary = {}
 
 
 func _init() -> void:
@@ -110,6 +111,30 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 			f_id,
 			_sys_name(state, after_id),
 			_sys_name(state, dest_id),
+		]
+	if ev.event_type in [SimEvent.TYPE_BUILDING_PLACED, SimEvent.TYPE_BUILDING_STALLED, SimEvent.TYPE_BUILDING_RESUMED]:
+		if _building_defs.is_empty():
+			_building_defs = ContentLoader.load_buildings()
+		var planet_id: int = int(d.get("planet_id", -1))
+		var planet_name: String = "Planet %d" % planet_id
+		if state.planets.has(planet_id):
+			planet_name = (state.planets[planet_id] as Planet).name
+		var building_id: String = str(d.get("building_id", ""))
+		var def: Dictionary = _building_defs.get(building_id, {})
+		var building_name: String = str(def.get("name", building_id))
+		var instance_id: int = int(d.get("building_instance_id", -1))
+		var action: String = "placed"
+		if ev.event_type == SimEvent.TYPE_BUILDING_STALLED:
+			action = "stalled (%s)" % str(d.get("reason", "unknown reason"))
+		elif ev.event_type == SimEvent.TYPE_BUILDING_RESUMED:
+			action = "resumed"
+		return "[Tick %d] %s: %s #%d %s on %s" % [
+			ev.tick,
+			ev.event_type,
+			building_name,
+			instance_id,
+			action,
+			planet_name,
 		]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
