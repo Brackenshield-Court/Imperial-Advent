@@ -58,6 +58,8 @@ func _check_script(path: String) -> void:
 	for line: String in FileAccess.get_file_as_string(path).split("\n"):
 		line_number += 1
 		var code: String = _strip_comment(line)
+		if path != "res://sim/core/save_codec.gd" and RegEx.create_from_string("static[[:space:]]+func[[:space:]]+_save_").search(code) != null:
+			failures.append("%s:%d duplicated save helper; use SaveCodec" % [path, line_number])
 		for pattern: String in FORBIDDEN:
 			if RegEx.create_from_string(pattern).search(code) != null:
 				failures.append("%s:%d %s" % [path, line_number, FORBIDDEN[pattern]])
