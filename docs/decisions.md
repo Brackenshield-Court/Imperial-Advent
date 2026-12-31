@@ -428,3 +428,22 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
 3. **UI**
    - Save and Load use the quick-save file `user://saves/quicksave.json`. The save list loads any `.json` file in `user://saves/`.
    - `Debug: Reveal Galaxy` remains a UI setting and is not saved.
+
+
+## Decisions of 2026-12-30 (Slice 13 basic UI)
+
+1. **Graphical views**
+   - The galaxy map is the default galaxy view. The text list stays reachable with the List toggle.
+   - The map uses the same visible-system list as the text views. Unknown systems are not drawn, and lanes are drawn only when both ends are visible.
+   - In-transit fleets are drawn at the lane midpoint because the departure tick is not stored. No simulation state was added.
+   - Right-clicking a system with a fleet selected uses the same fuel preview and range guard as the fleet panel.
+
+2. **History and reset**
+   - `HistoryRecorder` lives only in the UI. It samples every 6 ticks, keeps 200 samples, and is never saved.
+   - After a load or a new game, history starts empty. The UI returns to the galaxy map centered on home, with the selection and breadcrumb cleared.
+
+3. **Debug reveal**
+   - `Debug: Reveal Galaxy` still starts on for testing. It must be turned off before launch.
+
+4. **Deferred polish**
+   - The sortable logistics table and fleet-panel switches and spin boxes from section 2.6 were not included in this slice.
