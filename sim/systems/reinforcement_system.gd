@@ -4,6 +4,9 @@ extends RefCounted
 ## Works only on the engine's tracked fleet indexes, so per-tick cost scales
 ## with active reinforcement fleets rather than galaxy size.
 
+const STATUS_STRANDED: String = "Stranded: route exceeds fuel range"
+const STATUS_REFUELING: String = "Skipped: waiting to refuel"
+
 var _classes: Dictionary = {}
 var _classes_loaded: bool = false
 
@@ -113,6 +116,11 @@ func _apply_merge(
 		return _reject(state, cmd, "Both fleets must be idle to merge")
 	if source.system_id != target.system_id:
 		return _reject(state, cmd, "Fleets must be in the same system to merge")
+	for busy: Fleet in [source, target]:
+		if not busy.haul_job.is_empty():
+			return _reject(state, cmd, "Cannot merge: %s has an active haul job" % busy.name)
+		if busy.survey_ticks_remaining > 0:
+			return _reject(state, cmd, "Cannot merge: %s is surveying" % busy.name)
 
 	for ship_id: int in source.ship_ids:
 		target.ship_ids.append(ship_id)
@@ -229,10 +237,11 @@ func step(
 		if cmd.command_type == Command.TYPE_MERGE_FLEETS and _is_int(cmd.payload.get("source_fleet_id", null)):
 			pending[int(cmd.payload["source_fleet_id"])] = true
 
+	# Catch up first so a newly stranded replacement is not counted this tick.
+	if not reinforcing_fleet_ids.is_empty():
+		_catch_up(state, route_finder, reinforcing_fleet_ids, pending, events)
 	if not auto_reinforce_fleet_ids.is_empty():
 		_queue_missing(state, route_finder, owned_planet_ids, auto_reinforce_fleet_ids, reinforcing_fleet_ids)
-	if not reinforcing_fleet_ids.is_empty():
-		_catch_up(state, route_finder, reinforcing_fleet_ids, pending)
 	return events
 
 
@@ -266,6 +275,7 @@ func _queue_missing(
 				continue
 			var wanted: int = int(fleet.target_composition[class_id])
 			var total: int = _count_class(state, fleet, class_id)
+			# TODO(post-MVP): index queued reinforcements by fleet id
 			var planet_ids: Array = owned_planet_ids.keys()
 			for planet_key: Variant in planet_ids:
 				if not state.planets.has(int(planet_key)):
@@ -286,7 +296,7 @@ func _queue_missing(
 				if not state.fleets.has(int(replacement_key)):
 					continue
 				var replacement: Fleet = state.fleets[int(replacement_key)] as Fleet
-				if replacement.reinforce_target_fleet_id == fleet.id:
+				if replacement.reinforce_target_fleet_id == fleet.id and replacement.reinforce_status != STATUS_STRANDED:
 					total += _count_class(state, replacement, class_id)
 			var missing: int = wanted - total
 			if missing <= 0:
@@ -295,7 +305,7 @@ func _queue_missing(
 			var hull_scale: int = int(def.get("hull_scale", 1))
 			var cost: Dictionary = def["build_cost"] as Dictionary
 			for _slot: int in missing:
-				var yard: Planet = _nearest_yard(state, route_finder, owned_planet_ids, fleet.system_id, hull_scale, cost, reserved)
+				var yard: Planet = _nearest_yard(state, route_finder, owned_planet_ids, fleet.system_id, hull_scale, cost, reserved, def, fleet)
 				if yard == null:
 					break
 				_reserve_cost(yard, cost, reserved)
@@ -309,7 +319,9 @@ func _nearest_yard(
 	origin_system: int,
 	hull_scale: int,
 	cost: Dictionary,
-	reserved: Dictionary
+	reserved: Dictionary,
+	def: Dictionary,
+	parent: Fleet
 ) -> Planet:
 	var best: Planet = null
 	var best_hops: int = -1
@@ -326,17 +338,101 @@ func _nearest_yard(
 		var hops: int = _hops(state, origin_system, planet.system_id, route_finder)
 		if hops < 0:
 			continue
+		if best != null and (hops > best_hops or (hops == best_hops and planet.id >= best.id)):
+			continue
+		var dest: int = _parent_destination(parent)
+		if not _new_ship_can_reach(state, route_finder, planet.system_id, dest, def):
+			continue
 		if best == null or hops < best_hops or (hops == best_hops and planet.id < best.id):
 			best = planet
 			best_hops = hops
 	return best
 
 
+static func _parent_destination(parent: Fleet) -> int:
+	return parent.destination_system_id if parent.in_transit else parent.system_id
+
+
+static func _route(state: WorldState, origin: int, destination: int, route_finder: Callable) -> Array[Dictionary]:
+	var route: Array[Dictionary] = []
+	if origin == destination or not state.systems.has(origin) or not state.systems.has(destination):
+		return route
+	if route_finder.is_valid():
+		route = route_finder.call(origin, destination)
+	else:
+		route = Pathfinder.find_route(state, origin, destination)
+	return route
+
+
+static func _system_has_fuel(state: WorldState, system_id: int) -> bool:
+	if not state.systems.has(system_id):
+		return false
+	var system: StarSystem = state.systems[system_id] as StarSystem
+	for planet_id: int in system.planet_ids:
+		if state.planets.has(planet_id):
+			var planet: Planet = state.planets[planet_id] as Planet
+			if planet.owner_id == 1 and planet.system_id == system_id and planet.get_stockpile("fuel") > 0:
+				return true
+	return false
+
+
+## Farthest intermediate system on the route with owned fuel within the given range.
+static func _farthest_fuel_stop(
+	state: WorldState,
+	route_finder: Callable,
+	origin: int,
+	route: Array[Dictionary],
+	range_jumps: int,
+	verify: bool = true
+) -> int:
+	for index: int in range(mini(range_jumps, route.size() - 1) - 1, -1, -1):
+		var system_id: int = int(route[index]["to_system_id"])
+		if not _system_has_fuel(state, system_id):
+			continue
+		if verify:
+			var actual: int = _hops(state, origin, system_id, route_finder)
+			if actual <= 0 or actual > range_jumps:
+				continue
+		return index
+	return -1
+
+
+static func _can_traverse(state: WorldState, route_finder: Callable, origin: int, route: Array[Dictionary], full_range: int) -> bool:
+	if route.size() <= full_range:
+		return true
+	if full_range <= 0:
+		return false
+	var position: int = 0
+	while route.size() - position > full_range:
+		var found: int = -1
+		for index: int in range(mini(position + full_range, route.size() - 1) - 1, position - 1, -1):
+			if _system_has_fuel(state, int(route[index]["to_system_id"])):
+				found = index
+				break
+		if found < 0:
+			return false
+		position = found + 1
+	return true
+
+
+static func _new_ship_can_reach(state: WorldState, route_finder: Callable, origin: int, dest: int, def: Dictionary) -> bool:
+	if origin == dest:
+		return true
+	var route: Array[Dictionary] = _route(state, origin, dest, route_finder)
+	if route.is_empty():
+		return false
+	var burn: int = int(def.get("fuel_burn_per_jump", 0))
+	if burn <= 0:
+		return true
+	return _can_traverse(state, route_finder, origin, route, int(maxi(0, int(def.get("fuel_capacity", 0))) / burn))
+
+
 func _catch_up(
 	state: WorldState,
 	route_finder: Callable,
 	reinforcing_fleet_ids: Dictionary,
-	pending: Dictionary
+	pending: Dictionary,
+	events: Array[SimEvent]
 ) -> void:
 	var ids: Array = reinforcing_fleet_ids.keys()
 	ids.sort()
@@ -351,22 +447,55 @@ func _catch_up(
 			continue
 		if not state.fleets.has(fleet.reinforce_target_fleet_id):
 			fleet.reinforce_target_fleet_id = -1
+			fleet.reinforce_status = ""
 			reinforcing_fleet_ids.erase(fleet_id)
 			continue
 		if fleet.in_transit or pending.has(fleet.id):
 			continue
 		var target: Fleet = state.fleets[fleet.reinforce_target_fleet_id] as Fleet
 		if fleet.system_id == target.system_id:
-			if not target.in_transit:
+			fleet.reinforce_status = ""
+			if not target.in_transit and _merge_allowed(fleet) and _merge_allowed(target):
 				_enqueue(state, Command.merge_fleets(state.tick + 1, 0, fleet.id, target.id))
 			continue
-		var dest: int = target.destination_system_id if target.in_transit else target.system_id
-		var hops: int = _hops(state, fleet.system_id, dest, route_finder)
+		var dest: int = _parent_destination(target)
+		var route: Array[Dictionary] = _route(state, fleet.system_id, dest, route_finder)
+		var hops: int = route.size()
 		if hops <= 0:
 			continue
 		var jumps_now: int = MovementSystem.fleet_max_jumps(state, fleet)
 		if jumps_now == -1 or jumps_now >= hops:
+			fleet.reinforce_status = ""
 			_enqueue(state, Command.move_fleet(state.tick + 1, 0, fleet.id, dest))
+			continue
+
+		var jumps_full: int = MovementSystem.fleet_max_jumps_when_full(state, fleet)
+		if jumps_now < jumps_full and _system_has_fuel(state, fleet.system_id):
+			if jumps_full >= hops or _farthest_fuel_stop(state, route_finder, fleet.system_id, route, jumps_full) >= 0:
+				fleet.reinforce_status = STATUS_REFUELING
+				continue
+
+		var stop: int = _farthest_fuel_stop(state, route_finder, fleet.system_id, route, jumps_now)
+		if stop >= 0:
+			fleet.reinforce_status = ""
+			_enqueue(state, Command.move_fleet(
+				state.tick + 1, 0, fleet.id, int(route[stop]["to_system_id"])
+			))
+			continue
+
+		if fleet.reinforce_status != STATUS_STRANDED:
+			fleet.reinforce_status = STATUS_STRANDED
+			events.append(SimEvent.new(state.tick, SimEvent.TYPE_REINFORCEMENT_STRANDED, {
+				"fleet_id": fleet.id,
+				"system_id": fleet.system_id,
+				"target_fleet_id": target.id,
+				"destination_system_id": dest,
+				"reason": STATUS_STRANDED,
+			}))
+
+
+static func _merge_allowed(fleet: Fleet) -> bool:
+	return fleet.haul_job.is_empty() and fleet.survey_ticks_remaining <= 0
 
 
 func to_dict() -> Dictionary:

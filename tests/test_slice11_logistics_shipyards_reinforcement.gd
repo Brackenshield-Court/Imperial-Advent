@@ -19,6 +19,10 @@ func _init() -> void:
 		_test_templates_and_merge_commands()
 		_test_auto_reinforcement()
 		_test_reinforcement_fuel_fallback()
+		_test_reinforcement_multi_leg()
+		_test_reinforcement_stranded()
+		_test_merge_guards()
+		_test_review_ui()
 		_test_multi_seed()
 		_test_scale()
 	for f: String in failures:
@@ -250,8 +254,29 @@ func _test_distance_limits() -> void:
 	var e3: SimulationEngine = w3["engine"]
 	_target(e3, 2, "titanium", 20, 20, -3)
 	e3.step()
-	_check(_rejections(e3.state).size() == 1, "Negative max_jumps is rejected")
-	_check(int((w3["dest"] as Planet).stock_max_jumps.get("titanium", 0)) == 0, "Rejected max_jumps leaves the limit unchanged")
+	_check(_rejections(e3.state).is_empty(), "Negative max_jumps preserves the stored limit without rejecting the order")
+	_check(int((w3["dest"] as Planet).stock_max_jumps.get("titanium", -1)) == 0, "Negative max_jumps leaves the limit unchanged")
+
+	var w5: Dictionary = _distance_world(2)
+	var e5: SimulationEngine = w5["engine"]
+	var d5: Planet = w5["dest"]
+	e5.step()
+	_check(int(d5.stock_max_jumps.get("titanium", -1)) == 2, "Initial limit of 2 is stored")
+	var omitted: Command = Command.set_stock_target(e5.state.tick, 0, 2, "titanium", 25, 1, 25)
+	_check(not omitted.payload.has("max_jumps"), "Omitted max_jumps is not included in the command payload")
+	e5.enqueue_command(omitted)
+	e5.step()
+	_check(int(d5.stock_max_jumps.get("titanium", -1)) == 2 and int(d5.stock_targets.get("titanium", -1)) == 25, "Later SetStockTarget without max_jumps keeps the earlier limit of 2")
+	var last: Array[SimEvent] = _events(e5.state.event_log, "StockTargetSet")
+	_check(int(last[last.size() - 1].data.get("max_jumps", -1)) == 2, "StockTargetSet reports the retained limit")
+	e5.enqueue_command(Command.new(e5.state.tick, 0, Command.TYPE_SET_STOCK_TARGET, {
+		"planet_id": 2, "resource_id": "titanium", "target": 25, "priority": 1, "keep": 25, "max_jumps": -1,
+	}))
+	e5.step()
+	_check(int(d5.stock_max_jumps.get("titanium", -1)) == 2, "Negative max_jumps keeps the earlier limit of 2")
+	_target(e5, 2, "titanium", 25, 25, 0)
+	e5.step()
+	_check(int(d5.stock_max_jumps.get("titanium", -1)) == 0, "Explicit max_jumps of 0 restores unlimited delivery")
 
 	# Legacy callers that omit max_jumps keep unlimited delivery.
 	var w4: Dictionary = _distance_world(0)
@@ -590,6 +615,8 @@ func _test_reinforcement_fuel_fallback() -> void:
 		return
 	var replacement: Fleet = state.fleets[replacement_id] as Fleet
 	_check(not replacement.auto_haul, "Replacement fleets are not auto-haulers")
+	# Isolate this replacement: a stranded ship otherwise causes another order.
+	parent.auto_reinforce = false
 	for ship_id: int in replacement.ship_ids:
 		(state.ships[ship_id] as Ship).fuel = 0
 	_run(e, 30)
@@ -602,6 +629,206 @@ func _test_reinforcement_fuel_fallback() -> void:
 			break
 	_check(parent.ship_ids.size() == 2, "Replacement refuels, flies to the distant parent, and merges")
 	_check(_rejections(state).is_empty(), "Long reinforcement trip issues no rejected orders: %s" % str(_rejections(state)))
+
+
+# Extends the fixture with a long chain. Returns the systems in chain order.
+func _long_chain(state: WorldState) -> Array[int]:
+	var chain: Array[int] = [1, 2, 3, 4, 5, 6]
+	for id: int in range(8, 22):
+		state.systems[id] = StarSystem.new(id, "System %d" % id)
+		var previous: int = chain[chain.size() - 1]
+		state.lanes[id] = Lane.new(id, previous, id, 2, 20)
+		(state.systems[previous] as StarSystem).lane_ids.append(id)
+		(state.systems[id] as StarSystem).lane_ids.append(id)
+		chain.append(id)
+	return chain
+
+
+func _long_world() -> Dictionary:
+	var state: WorldState = _world()
+	var chain: Array[int] = _long_chain(state)
+	var home: Planet = _planet(state, 1, 1, {"titanium": 500, "tungsten": 300, "hull_parts": 50})
+	_shipyard(state, home)
+	var parent: Fleet = _fleet(state, 1, chain[2], "TEST-scout", -1, false)
+	return {"state": state, "chain": chain, "home": home, "parent": parent}
+
+
+func _test_reinforcement_multi_leg() -> void:
+	var w: Dictionary = _long_world()
+	var state: WorldState = w["state"]
+	var chain: Array[int] = w["chain"]
+	var parent: Fleet = w["parent"]
+	parent.system_id = chain[19]
+	_planet(state, 2, chain[3], {"fuel": 200})
+	_planet(state, 3, chain[7], {"fuel": 200})
+	_planet(state, 4, chain[8], {"fuel": 200}, 0)
+	_planet(state, 5, chain[14], {"fuel": 200})
+	parent.target_composition = {"TEST-scout": 2}
+	parent.auto_reinforce = true
+	var e: SimulationEngine = SimulationEngine.new(state)
+	var start: int = state.event_log.size()
+	for _i: int in 250:
+		e.step()
+		if parent.ship_ids.size() >= 2:
+			break
+	_check(parent.ship_ids.size() == 2, "Multi-leg replacement reaches and merges into its parent")
+	var departures: Array[int] = []
+	for ev: SimEvent in state.event_log.slice(start):
+		if ev.event_type == "FleetArrived" and int(ev.data.get("fleet_id", -1)) != parent.id:
+			departures.append(int(ev.data.get("system_id", -1)))
+	_check(departures == [chain[7], chain[14], chain[19]], "Replacement stops at the farthest owned fuel system in range on each leg, got %s" % str(departures))
+	_check(_events(state.event_log, "ReinforcementStranded").is_empty(), "Multi-leg replacement is not stranded")
+	_no_rejections_slice11(state, "Multi-leg reinforcement")
+
+	# A partially fueled replacement waits at a system that is supplying fuel.
+	var w2: Dictionary = _long_world()
+	var s2: WorldState = w2["state"]
+	var c2: Array[int] = w2["chain"]
+	var p2: Fleet = w2["parent"]
+	p2.system_id = c2[10]
+	_planet(s2, 2, c2[6], {"fuel": 200})
+	var r2: Fleet = _fleet(s2, 2, 1, "TEST-scout", 0, false)
+	(w2["home"] as Planet).stockpile["fuel"] = 200
+	r2.reinforce_target_fleet_id = p2.id
+	var e2: SimulationEngine = SimulationEngine.new(s2)
+	e2.step()
+	_check(not r2.in_transit and s2.command_queue.is_empty(), "Refuelling replacement waits for a fuller tank")
+	_check(r2.reinforce_status == "Skipped: waiting to refuel", "Refuelling replacement records that it is waiting, got '%s'" % r2.reinforce_status)
+	for _i: int in 150:
+		e2.step()
+		if p2.ship_ids.size() >= 2:
+			break
+	_check(p2.ship_ids.size() == 2, "Refuelled replacement completes its trip")
+	_no_rejections_slice11(s2, "Refuelling reinforcement")
+
+
+func _no_rejections_slice11(state: WorldState, label: String) -> void:
+	_check(_rejections(state).is_empty(), "%s: unexpected rejected orders %s" % [label, str(_rejections(state))])
+
+
+func _test_reinforcement_stranded() -> void:
+	var w: Dictionary = _long_world()
+	var state: WorldState = w["state"]
+	var chain: Array[int] = w["chain"]
+	var parent: Fleet = w["parent"]
+	var alternate: Planet = _planet(state, 2, chain[18], {"titanium": 500, "tungsten": 300, "hull_parts": 50})
+	var alternate_yard: BuildingInstance = _shipyard(state, alternate)
+	alternate_yard.paused = true
+	parent.target_composition = {"TEST-scout": 2}
+	parent.auto_reinforce = true
+	var e: SimulationEngine = SimulationEngine.new(state)
+	for _i: int in 5:
+		e.step()
+		if not _events(state.event_log, "ShipQueued").is_empty():
+			break
+	_check(not _events(state.event_log, "ShipQueued").is_empty(), "Initial replacement is queued")
+	# The parent moves beyond the range of the ship now under construction.
+	parent.system_id = chain[19]
+	var stranded: Fleet = null
+	for _i: int in 30:
+		e.step()
+		for key: Variant in state.fleets:
+			var f: Fleet = state.fleets[key] as Fleet
+			if f.reinforce_target_fleet_id == parent.id:
+				stranded = f
+		if stranded != null:
+			break
+	_check(stranded != null, "Replacement spawns before becoming stranded")
+	if stranded == null:
+		return
+	_run(e, 15)
+	_check(stranded.system_id == 1 and not stranded.in_transit, "Stranded replacement stays where it is")
+	_check(stranded.reinforce_status == "Stranded: route exceeds fuel range", "Stranded replacement records the reason")
+	_check(str(stranded.to_dict().get("reinforce_status", "")) == "Stranded: route exceeds fuel range", "Stranded status is serialized")
+	var evs: Array[SimEvent] = _events(state.event_log, "ReinforcementStranded")
+	_check(evs.size() == 1, "ReinforcementStranded is emitted once, got %d" % evs.size())
+	if evs.size() == 1:
+		_check(int(evs[0].data.get("fleet_id", -1)) == stranded.id and str(evs[0].data.get("reason", "")) == "Stranded: route exceeds fuel range", "ReinforcementStranded reports fleet and reason")
+	_check(_events(state.event_log, "ShipQueued").size() == 1, "No replacement is ordered from yards that cannot reach the parent")
+
+	alternate_yard.paused = false
+	e.step()
+	var ordered: bool = false
+	for cmd: Command in state.command_queue:
+		if cmd.command_type == Command.TYPE_QUEUE_SHIP and int(cmd.payload.get("planet_id", -1)) == alternate.id and int(cmd.payload.get("reinforce_fleet_id", -1)) == parent.id:
+			ordered = true
+	_check(ordered, "Stranded ship no longer counts, so a reachable yard orders a replacement")
+	_run(e, 120)
+	_check(parent.ship_ids.size() == 2, "Replacement from the reachable yard merges into the parent")
+	_check(_events(state.event_log, "ShipQueued").size() == 2, "Only one additional replacement is ordered")
+	_check(_events(state.event_log, "ReinforcementStranded").size() == 1, "Stranded event does not repeat")
+	_no_rejections_slice11(state, "Stranded reinforcement")
+
+	var visible: Array[int] = []
+	var panel: FleetPanel = FleetPanel.new()
+	panel.refresh(state, e, visible, stranded.id, true, true)
+	_check(_node_text(panel).contains("Stranded: route exceeds fuel range"), "FleetPanel shows the stranded status")
+	panel.free()
+
+
+func _test_merge_guards() -> void:
+	# Each case: [busy fleet index (0 source, 1 target), uses haul job].
+	for busy_index: int in [0, 1]:
+		for hauling: bool in [true, false]:
+			var state: WorldState = _world()
+			var target: Fleet = _fleet(state, 1, 1, "TEST-hauler")
+			var source: Fleet = _fleet(state, 2, 1, "TEST-hauler")
+			var busy: Fleet = source if busy_index == 0 else target
+			if hauling:
+				busy.haul_job = {"resource_id": "titanium", "amount": 1, "source_planet_id": 1, "dest_planet_id": 2, "phase": "to_pickup"}
+			else:
+				busy.survey_ticks_remaining = 3
+			var e: SimulationEngine = SimulationEngine.new(state)
+			_cmd(e, "merge_fleets", [source.id, target.id])
+			var evs: Array[SimEvent] = _events(e.step(), "OrderRejected")
+			var expected: String = "active haul job" if hauling else "surveying"
+			_check(evs.size() == 1 and str(evs[0].data.get("reason", "")).contains(expected), "Merge is rejected with a clear message when a fleet has %s" % expected)
+			_check(state.fleets.has(source.id) and target.ship_ids.size() == 1 and source.ship_ids.size() == 1, "Rejected merge leaves both fleets unchanged")
+
+	for target_auto: bool in [true, false]:
+		var state: WorldState = _world()
+		var target: Fleet = _fleet(state, 1, 1, "TEST-hauler", -1, target_auto)
+		var source: Fleet = _fleet(state, 2, 1, "TEST-hauler", -1, not target_auto)
+		var following: Fleet = _fleet(state, 3, 5, "TEST-scout", -1, false)
+		following.reinforce_target_fleet_id = source.id
+		var e: SimulationEngine = SimulationEngine.new(state)
+		_cmd(e, "merge_fleets", [source.id, target.id])
+		var evs: Array[SimEvent] = e.step()
+		_check(_events(evs, "FleetsMerged").size() == 1, "Idle fleets can merge")
+		_check(target.auto_haul == target_auto, "Merged fleet keeps the target's auto_haul setting")
+		_check((e.get("_auto_hauler_fleet_ids") as Dictionary).has(target.id) == target_auto, "Merged fleet hauler tracking matches the target")
+		_check(not (e.get("_auto_hauler_fleet_ids") as Dictionary).has(source.id), "Merged source leaves hauler tracking")
+		_check(following.reinforce_target_fleet_id == target.id, "Replacement aimed at the merged source is redirected to the target")
+
+
+func _test_review_ui() -> void:
+	var w: Dictionary = _shipyard_world()
+	var e: SimulationEngine = w["engine"]
+	var state: WorldState = w["state"]
+	var home: Planet = w["home"]
+	var yard: BuildingInstance = w["yard"]
+	e.enqueue_command(Command.set_building_paused(state.tick, 0, home.id, yard.id, true))
+	e.step()
+	_check(yard.paused, "Shipyard is paused")
+	var view: PlanetView = PlanetView.new()
+	view.bind_engine(e)
+	view.refresh(state, home.id, true)
+	_check(_node_text(view).contains("Max Scale Tier: 2 (paused)"), "PlanetView marks a paused shipyard's scale tier as paused")
+	var build: Button = view.find_child("BuildShipButton", true, false) as Button
+	_check(build != null and not build.disabled, "Paused shipyard still offers ship construction orders")
+	e.enqueue_command(Command.queue_ship(state.tick, 0, home.id, "TEST-scout"))
+	e.step()
+	_check(home.ship_queue.size() == 1 and _rejections(state).is_empty(), "Paused shipyard continues to accept ship orders")
+	view.free()
+
+
+func _node_text(node: Node) -> String:
+	var text: String = ""
+	if node is Label:
+		text += (node as Label).text + "\n"
+	for child: Node in node.get_children():
+		text += _node_text(child)
+	return text
 
 
 func _test_multi_seed() -> void:

@@ -288,6 +288,11 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 		return "[Tick %d] %s: Fleet #%d auto-reinforce %s" % [
 			ev.tick, ev.event_type, int(d.get("fleet_id", -1)), "enabled" if bool(d.get("enabled", false)) else "disabled",
 		]
+	if ev.event_type == SimEvent.TYPE_REINFORCEMENT_STRANDED:
+		return "[Tick %d] %s: Fleet #%d stranded in %s (%s)" % [
+			ev.tick, ev.event_type, int(d.get("fleet_id", -1)),
+			_sys_name(state, int(d.get("system_id", -1))), str(d.get("reason", "")),
+		]
 	if ev.event_type == SimEvent.TYPE_FLEETS_MERGED:
 		return "[Tick %d] %s: Fleet #%d merged into Fleet #%d in %s (%d ships moved, %d ships now)" % [
 			ev.tick, ev.event_type, int(d.get("source_fleet_id", -1)), int(d.get("target_fleet_id", -1)),

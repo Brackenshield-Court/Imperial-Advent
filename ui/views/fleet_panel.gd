@@ -712,6 +712,8 @@ func _refresh_reinforcement(state: WorldState, fleet: Fleet) -> void:
 	var summary: String = "Template: %s\nAuto-Reinforce: %s" % [template_text, "ON" if fleet.auto_reinforce else "OFF"]
 	if fleet.reinforce_target_fleet_id > 0:
 		summary += "\nReinforcing Fleet #%d" % fleet.reinforce_target_fleet_id
+	if not fleet.reinforce_status.is_empty():
+		summary += "\nReinforcement status: %s" % fleet.reinforce_status
 	if fleet.stuck_reason != "":
 		summary += "\nStuck: %s (%d idle ticks)" % [fleet.stuck_reason, fleet.idle_ticks]
 	_reinforce_label.text = summary

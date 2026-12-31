@@ -28,6 +28,7 @@ var target_composition: Dictionary = {}
 var auto_reinforce: bool = false
 ## Parent fleet this fleet was built to reinforce, or -1.
 var reinforce_target_fleet_id: int = -1
+var reinforce_status: String = ""
 
 
 func _init(
@@ -115,4 +116,5 @@ func to_dict() -> Dictionary:
 		"target_composition": sorted_template,
 		"auto_reinforce": auto_reinforce,
 		"reinforce_target_fleet_id": reinforce_target_fleet_id,
+		"reinforce_status": reinforce_status,
 	}

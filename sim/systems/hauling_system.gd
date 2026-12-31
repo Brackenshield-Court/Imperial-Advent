@@ -389,12 +389,12 @@ func _apply_stock_target(state: WorldState, cmd: Command) -> SimEvent:
 	var priority: int = int(cmd.payload.get("priority", 1))
 	if priority < 0:
 		return _reject(state, cmd, "Stock priority cannot be negative")
-	var max_jumps_value: Variant = cmd.payload.get("max_jumps", 0)
+	var max_jumps_value: Variant = cmd.payload.get("max_jumps", -1)
 	if not _is_int(max_jumps_value):
 		return _reject(state, cmd, "Invalid max jump limit")
 	var max_jumps: int = int(max_jumps_value)
 	if max_jumps < 0:
-		return _reject(state, cmd, "Max jump limit cannot be negative")
+		max_jumps = int(planet.stock_max_jumps.get(resource_id, 0))
 	var keep_value: Variant = cmd.payload.get("keep", -1)
 	if not _is_int(keep_value):
 		return _reject(state, cmd, "Invalid keep level")

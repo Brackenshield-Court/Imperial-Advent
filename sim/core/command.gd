@@ -117,17 +117,18 @@ static func set_stock_target(
 	p_target: int,
 	p_priority: int = 1,
 	p_keep: int = -1,
-	p_max_jumps: int = 0
+	p_max_jumps: int = -1
 ) -> Command:
 	var data: Dictionary = {
 		"planet_id": p_planet_id,
 		"resource_id": p_resource_id,
 		"target": p_target,
 		"priority": p_priority,
-		"max_jumps": p_max_jumps,
 	}
 	if p_keep >= 0:
 		data["keep"] = p_keep
+	if p_max_jumps >= 0:
+		data["max_jumps"] = p_max_jumps
 	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_STOCK_TARGET, data)
 
 
