@@ -259,34 +259,79 @@ func _scenario_flags(state: WorldState) -> Dictionary:
 	return flags
 
 
-func _continuation(seed_value: int, wanted: String, max_ticks: int = 400) -> void:
+func _scenario_state(seed_value: int, wanted: String) -> WorldState:
+	if wanted == "haul" or wanted == "recipe":
+		return NewGameSetup.create_hauling_prototype(seed_value, 30)
 	var state: WorldState = NewGameSetup.create_default_game(seed_value, 30)
-	var e: SimulationEngine = SimulationEngine.new(state)
-	var home: Planet = _home(state)
-	# Give the homeworld a recipe building so a mid-recipe save is possible.
-	var found: int = -1
-	for i: int in max_ticks:
+	if wanted == "reinforce":
+		var home: Planet = _home(state)
+		var defs: Dictionary = ContentLoader.load_buildings()
+		EconomySystem.create_building(state, home, defs["shipyard"] as Dictionary)
+		home.stockpile["titanium"] = 2000
+		home.stockpile["tungsten"] = 1000
+		home.stockpile["hull_parts"] = 300
+		home.stockpile["fuel"] = 500
+	return state
+
+
+func _drive_scenario(e: SimulationEngine, wanted: String, i: int, flags: Dictionary) -> void:
+	var state: WorldState = e.state
+	if wanted == "jump" or wanted == "queued" or wanted == "survey":
 		_script(e, i)
-		if i == 6:
-			e.enqueue_command(Command.queue_building(state.tick, 0, home.id, "smelter"))
+	if wanted == "survey":
+		var scout: Fleet = _fleet_with_role(state, "scout")
+		if scout != null and not scout.in_transit and scout.system_id != state.home_system_id and scout.survey_ticks_remaining == 0 and not bool(flags.get("survey_ordered", false)):
+			e.enqueue_command(Command.survey_system(state.tick, 0, scout.id))
+			flags["survey_ordered"] = true
+	if wanted == "reinforce" and i == 0:
+		var parent: Fleet = _fleet_with_role(state, "scout")
+		if parent != null:
+			var dest: int = _neighbour(state, parent.system_id)
+			e.enqueue_command(Command.set_fleet_template(state.tick, 0, parent.id, "TEST-scout", 3))
+			e.enqueue_command(Command.set_auto_reinforce(state.tick, 0, parent.id, true))
+			if dest >= 0:
+				e.enqueue_command(Command.move_fleet(state.tick, 0, parent.id, dest))
+	if wanted == "queued" and i == 30:
+		var home: Planet = _home(state)
+		if home != null:
+			e.enqueue_command(Command.set_refuel_reserve(state.tick + 20, 0, home.id, 12))
+
+
+func _continuation(seed_value: int, wanted: String, max_ticks: int = 500) -> void:
+	var state: WorldState = _scenario_state(seed_value, wanted)
+	var e: SimulationEngine = SimulationEngine.new(state)
+	var found: int = -1
+	var local: Dictionary = {}
+	for i: int in max_ticks:
+		_drive_scenario(e, wanted, i, local)
 		e.step()
 		var flags: Dictionary = _scenario_flags(state)
-		if bool(flags.get(wanted, false)) and i >= 6:
+		if bool(flags.get(wanted, false)):
 			found = i
 			break
 	_check(found >= 0, "Seed %d: scenario '%s' was reached" % [seed_value, wanted])
 	if found < 0:
 		return
-	if wanted == "queued":
-		e.enqueue_command(Command.set_refuel_reserve(state.tick + 5, 0, home.id, 15))
 	var loaded: WorldState = _loaded(state)
 	if loaded == null:
 		return
 	_check(_canon(loaded) == _canon(state), "Seed %d %s: loaded snapshot equals saved snapshot" % [seed_value, wanted])
+	if wanted == "reinforce":
+		var saw_status: bool = false
+		var saw_template: bool = false
+		for key: Variant in state.fleets:
+			var f: Fleet = state.fleets[key] as Fleet
+			if f.reinforce_target_fleet_id > 0:
+				saw_status = true
+			if not f.target_composition.is_empty():
+				saw_template = true
+		_check(saw_status, "Seed %d reinforce: a replacement fleet is mid catch-up" % seed_value)
+		_check(saw_template, "Seed %d reinforce: a fleet template is present at save time" % seed_value)
+		_check(loaded.fleets.size() == state.fleets.size(), "Seed %d reinforce: fleets survive load" % seed_value)
 	var e2: SimulationEngine = SimulationEngine.new(loaded)
 	for k: int in range(1, 301):
-		_script(e, found + k)
-		_script(e2, found + k)
+		_drive_scenario(e, wanted, found + k, local)
+		_drive_scenario(e2, wanted, found + k, local)
 		e.step()
 		e2.step()
 		if k in [1, 10, 100, 300]:
@@ -299,21 +344,20 @@ func _test_continuation_scenarios() -> void:
 	for wanted: String in ["jump", "haul", "survey", "recipe", "queued", "reinforce"]:
 		var reached: bool = false
 		for seed_value: int in range(1, 6):
-			var before: int = failures.size()
-			var probe: WorldState = NewGameSetup.create_default_game(seed_value, 30)
+			var probe: WorldState = _scenario_state(seed_value, wanted)
 			var pe: SimulationEngine = SimulationEngine.new(probe)
+			var local: Dictionary = {}
 			var ok: bool = false
-			for i: int in 400:
-				_script(pe, i)
+			for i: int in 500:
+				_drive_scenario(pe, wanted, i, local)
 				pe.step()
-				if bool(_scenario_flags(probe).get(wanted, false)) and i >= 6:
+				if bool(_scenario_flags(probe).get(wanted, false)):
 					ok = true
 					break
 			if ok:
 				_continuation(seed_value, wanted)
 				reached = true
 				break
-			failures.resize(before)
 		_check(reached, "No seed reached scenario '%s'" % wanted)
 
 
