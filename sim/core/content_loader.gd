@@ -354,6 +354,12 @@ static func load_ship_classes(path: String = SHIP_CLASSES_PATH) -> Dictionary:
 				return {}
 			normalized[key] = int(amount)
 
+		var scale_var: Variant = entry.get("hull_scale", 1)
+		if not _is_nonnegative_int(scale_var) or int(scale_var) < 1 or int(scale_var) > 4:
+			push_error("ContentLoader: '%s' ship class '%s' requires integer 'hull_scale' between 1 and 4" % [path, class_id])
+			return {}
+		normalized["hull_scale"] = int(scale_var)
+
 		var cost_var: Variant = entry.get("build_cost")
 		if not (cost_var is Dictionary) or (cost_var as Dictionary).is_empty():
 			push_error("ContentLoader: '%s' ship class '%s' requires a non-empty build_cost object" % [path, class_id])

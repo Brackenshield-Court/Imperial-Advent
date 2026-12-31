@@ -23,6 +23,8 @@ var stock_targets: Dictionary = {}
 var stock_keep: Dictionary = {}
 var refuel_reserve: int = 0
 var stock_priorities: Dictionary = {}
+## resource_id -> max hops from a supply source (0 = unlimited).
+var stock_max_jumps: Dictionary = {}
 var buildings: Array[BuildingInstance] = []
 var construction_queue: Array[ConstructionItem] = []
 var ship_queue: Array[ShipConstructionItem] = []
@@ -159,6 +161,12 @@ func to_dict() -> Dictionary:
 	for key: Variant in keep_keys:
 		sorted_keep[str(key)] = int(stock_keep[key])
 
+	var sorted_max_jumps: Dictionary = {}
+	var max_jump_keys: Array = stock_max_jumps.keys()
+	max_jump_keys.sort()
+	for key: Variant in max_jump_keys:
+		sorted_max_jumps[str(key)] = int(stock_max_jumps[key])
+
 	var sorted_priorities: Dictionary = {}
 	var priority_keys: Array = stock_priorities.keys()
 	priority_keys.sort()
@@ -182,6 +190,7 @@ func to_dict() -> Dictionary:
 		"stock_keep": sorted_keep,
 		"refuel_reserve": refuel_reserve,
 		"stock_priorities": sorted_priorities,
+		"stock_max_jumps": sorted_max_jumps,
 		"buildings": serialized_buildings,
 		"construction_queue": serialized_construction,
 		"ship_queue": serialized_ships,

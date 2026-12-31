@@ -50,6 +50,8 @@ var _outpost_button: Button
 var _colonize_label: Label
 var _building_controls: VBoxContainer
 var _building_rows: Dictionary = {}
+var _max_jumps_input: SpinBox
+var _shipyard_upgrade_box: VBoxContainer
 
 
 func _init() -> void:
@@ -697,6 +699,9 @@ func _build_shipyard_controls() -> void:
 	_ship_button.text = "Build Ship"
 	_ship_button.pressed.connect(_on_build_ship_pressed)
 	row.add_child(_ship_button)
+	_shipyard_upgrade_box = VBoxContainer.new()
+	_shipyard_upgrade_box.name = "ShipyardUpgradeControls"
+	_shipyard_box.add_child(_shipyard_upgrade_box)
 	_shipyard_box.visible = false
 
 
@@ -728,6 +733,7 @@ func _refresh_shipyard_controls(state: WorldState, planet: Planet) -> void:
 		if (pid is int or pid is float) and int(pid) == planet.id:
 			lines.append("Pending: build ship %s" % str(cmd.payload.get("ship_class_id", "")))
 	_shipyard_queue_label.text = "Empty" if lines.is_empty() else "\n".join(lines)
+	_refresh_shipyard_upgrades(planet)
 
 	var previous: String = ""
 	if _ship_selector.selected >= 0 and _ship_selector.selected < _ship_selector.item_count:
@@ -754,6 +760,47 @@ func _refresh_shipyard_controls(state: WorldState, planet: Planet) -> void:
 	_set_options(_ship_selector, options, captions, previous)
 	_ship_selector.disabled = options.is_empty()
 	_ship_button.disabled = options.is_empty() or _engine == null
+
+
+func _refresh_shipyard_upgrades(planet: Planet) -> void:
+	for child: Node in _shipyard_upgrade_box.get_children():
+		_shipyard_upgrade_box.remove_child(child)
+		child.queue_free()
+	for building: BuildingInstance in planet.buildings:
+		if building.building_id != "shipyard":
+			continue
+		var row: HFlowContainer = HFlowContainer.new()
+		_shipyard_upgrade_box.add_child(row)
+		var label: Label = Label.new()
+		label.text = "Shipyard #%d — Slipways: %d | Max Scale Tier: %d%s" % [
+			building.id, building.slipways, building.max_hull_scale, " (paused)" if building.paused else "",
+		]
+		row.add_child(label)
+		var slip_cost: String = "%d titanium, %d tungsten, %d hull_parts" % [40 * building.slipways, 15 * building.slipways, 2 * building.slipways]
+		var slip_button: Button = Button.new()
+		slip_button.name = "UpgradeSlipwayButton_%d" % building.id
+		slip_button.text = "+1 Slipway (%s)" % slip_cost
+		slip_button.disabled = _engine == null or building.paused or building.slipways >= 4
+		slip_button.pressed.connect(_on_upgrade_shipyard_pressed.bind(building.id, "slipway"))
+		row.add_child(slip_button)
+		var scale_cost: String = "%d titanium, %d tungsten, %d hull_parts" % [
+			60 * building.max_hull_scale, 25 * building.max_hull_scale, 4 * building.max_hull_scale,
+		]
+		var scale_button: Button = Button.new()
+		scale_button.name = "UpgradeHullScaleButton_%d" % building.id
+		scale_button.text = "+1 Scale Tier (%s)" % scale_cost
+		scale_button.disabled = _engine == null or building.paused or building.max_hull_scale >= 4
+		scale_button.pressed.connect(_on_upgrade_shipyard_pressed.bind(building.id, "hull_scale"))
+		row.add_child(scale_button)
+
+
+func _on_upgrade_shipyard_pressed(instance_id: int, upgrade_type: String) -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	if (_state.planets[_planet_id] as Planet).owner_id != 1:
+		return
+	_engine.enqueue_command(Command.upgrade_shipyard(_state.tick, 0, _planet_id, instance_id, upgrade_type))
+	_after_order()
 
 
 func _on_build_ship_pressed() -> void:
@@ -809,6 +856,7 @@ func _build_logistics_controls() -> void:
 	_target_input = _add_number_input(row, "Target", "StockTargetInput", 0)
 	_keep_input = _add_number_input(row, "Keep", "StockKeepInput", 0)
 	_priority_input = _add_number_input(row, "Priority", "StockPriorityInput", 1)
+	_max_jumps_input = _add_number_input(row, "Max Jumps", "StockMaxJumpsInput", 0)
 	_logistics_apply = Button.new()
 	_logistics_apply.name = "SetStockTargetButton"
 	_logistics_apply.text = "Set Stock Levels"
@@ -853,11 +901,13 @@ func _refresh_logistics_controls(state: WorldState, planet: Planet) -> void:
 	var lines: Array[String] = []
 	for key: Variant in configured:
 		var resource_id: String = str(key)
-		lines.append("%s — Target: %d | Keep: %d | Priority: %d" % [
+		var limit: int = int(planet.stock_max_jumps.get(resource_id, 0))
+		lines.append("%s — Target: %d | Keep: %d | Priority: %d | Max Jumps: %s" % [
 			resource_id,
 			int(planet.stock_targets.get(resource_id, 0)),
 			planet.get_stock_keep(resource_id),
 			int(planet.stock_priorities.get(resource_id, 1)),
+			"unlimited" if limit <= 0 else str(limit),
 		])
 	if lines.is_empty():
 		lines.append("No stock levels configured")
@@ -915,6 +965,7 @@ func _load_logistics_inputs() -> void:
 	_target_input.value = int(planet.stock_targets.get(resource_id, 0))
 	_keep_input.value = planet.get_stock_keep(resource_id)
 	_priority_input.value = int(planet.stock_priorities.get(resource_id, 1))
+	_max_jumps_input.value = int(planet.stock_max_jumps.get(resource_id, 0))
 
 
 func _on_logistics_resource_selected(_index: int) -> void:
@@ -936,7 +987,7 @@ func _on_set_stock_pressed() -> void:
 		return
 	_logistics_message.text = ""
 	_engine.enqueue_command(Command.set_stock_target(
-		_state.tick, 0, planet.id, resource_id, target, int(_priority_input.value), keep
+		_state.tick, 0, planet.id, resource_id, target, int(_priority_input.value), keep, int(_max_jumps_input.value)
 	))
 	_after_order()
 

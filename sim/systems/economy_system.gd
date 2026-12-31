@@ -454,6 +454,22 @@ func apply_queue_ship(state: WorldState, cmd: Command, active_planet_ids: Dictio
 	var classes: Dictionary = get_ship_class_defs()
 	if not classes.has(class_id):
 		return _rejected(state, cmd, "Unknown ship class: %s" % class_id)
+	var hull_scale: int = int((classes[class_id] as Dictionary).get("hull_scale", 1))
+	var scale_ok: bool = false
+	for building: BuildingInstance in planet.buildings:
+		if building.building_id == "shipyard" and building.max_hull_scale >= hull_scale:
+			scale_ok = true
+			break
+	if not scale_ok:
+		return _rejected(state, cmd, "No shipyard on planet %d can build hull scale %d (%s)" % [planet.id, hull_scale, class_id])
+	var reinforce_fleet_id: int = -1
+	if cmd.payload.has("reinforce_fleet_id"):
+		var reinforce_var: Variant = cmd.payload["reinforce_fleet_id"]
+		if not (reinforce_var is int or reinforce_var is float):
+			return _rejected(state, cmd, "Invalid reinforcement fleet id")
+		reinforce_fleet_id = int(reinforce_var)
+		if reinforce_fleet_id > 0 and not state.fleets.has(reinforce_fleet_id):
+			return _rejected(state, cmd, "Reinforcement fleet not found: %d" % reinforce_fleet_id)
 	if not state.systems.has(planet.system_id):
 		return _rejected(state, cmd, "Planet %d system not found" % planet.id)
 
@@ -482,6 +498,7 @@ func apply_queue_ship(state: WorldState, cmd: Command, active_planet_ids: Dictio
 		state.next_ship_construction_id, class_id, int(def["build_ticks"])
 	)
 	state.next_ship_construction_id += 1
+	item.reinforce_fleet_id = reinforce_fleet_id if reinforce_fleet_id > 0 else -1
 	planet.ship_queue.append(item)
 	active_planet_ids[planet.id] = true
 	return SimEvent.new(state.tick, SimEvent.TYPE_SHIP_QUEUED, {
@@ -489,9 +506,20 @@ func apply_queue_ship(state: WorldState, cmd: Command, active_planet_ids: Dictio
 		"construction_id": item.id,
 		"ship_class_id": class_id,
 		"total_ticks": item.total_ticks,
+		"reinforce_fleet_id": item.reinforce_fleet_id,
 	})
 
 
+func _hull_scale_of(class_id: String) -> int:
+	var classes: Dictionary = get_ship_class_defs()
+	if classes.has(class_id):
+		return int((classes[class_id] as Dictionary).get("hull_scale", 1))
+	return 1
+
+
+## Each active, powered, unpaused shipyard offers its slipways as parallel slots.
+## Slots are assigned greedily from the front of the queue, at most one slot
+## per queued ship per tick, and only to ships within the yard's hull scale.
 func _step_shipyard(
 	state: WorldState,
 	planet: Planet,
@@ -501,18 +529,50 @@ func _step_shipyard(
 ) -> void:
 	if planet.owner_id != 1 or planet.energy_produced < planet.energy_consumed:
 		return
-	var available: bool = false
+	var yards: Array[BuildingInstance] = []
 	for building: BuildingInstance in planet.buildings:
 		if building.building_id == "shipyard" and building.active and building.stalled_reason.is_empty() and not building.paused:
-			available = true
-			break
-	if not available:
+			yards.append(building)
+	if yards.is_empty():
 		return
+	yards.sort_custom(func(a: BuildingInstance, b: BuildingInstance) -> bool:
+		if a.max_hull_scale != b.max_hull_scale:
+			return a.max_hull_scale > b.max_hull_scale
+		return a.id < b.id
+	)
 
-	var item: ShipConstructionItem = planet.ship_queue[0]
-	item.ticks_remaining -= 1
-	if item.ticks_remaining > 0:
-		return
+	var assigned: Dictionary = {}
+	for yard: BuildingInstance in yards:
+		var slots: int = maxi(1, yard.slipways)
+		for item: ShipConstructionItem in planet.ship_queue:
+			if slots <= 0:
+				break
+			if assigned.has(item.id):
+				continue
+			if _hull_scale_of(item.ship_class_id) > yard.max_hull_scale:
+				continue
+			assigned[item.id] = true
+			slots -= 1
+
+	var finished: Array[ShipConstructionItem] = []
+	for item: ShipConstructionItem in planet.ship_queue:
+		if not assigned.has(item.id):
+			continue
+		item.ticks_remaining -= 1
+		if item.ticks_remaining <= 0:
+			finished.append(item)
+	for item: ShipConstructionItem in finished:
+		_complete_ship(state, planet, item, events, auto_hauler_fleet_ids, idle_fleet_ids)
+
+
+func _complete_ship(
+	state: WorldState,
+	planet: Planet,
+	item: ShipConstructionItem,
+	events: Array[SimEvent],
+	auto_hauler_fleet_ids: Dictionary,
+	idle_fleet_ids: Dictionary
+) -> void:
 	var design: ShipDesign = null
 	var design_ids: Array = state.ship_designs.keys()
 	design_ids.sort()
@@ -532,7 +592,7 @@ func _step_shipyard(
 			return
 		design = ShipDesign.from_class_def(next_design_id, classes[item.ship_class_id] as Dictionary)
 		state.ship_designs[design.id] = design
-	planet.ship_queue.pop_front()
+	planet.ship_queue.erase(item)
 
 	state.sync_ship_ids()
 	var ship_id: int = state.next_ship_id
@@ -545,7 +605,10 @@ func _step_shipyard(
 	state.ships[ship_id] = ship
 	var ship_ids: Array[int] = [ship_id]
 	var fleet: Fleet = Fleet.new(fleet_id, "Fleet #%d" % fleet_id, planet.system_id, ship_ids)
-	fleet.auto_haul = design.role == "hauler"
+	var reinforcing: bool = item.reinforce_fleet_id > 0
+	fleet.auto_haul = design.role == "hauler" and not reinforcing
+	if reinforcing:
+		fleet.reinforce_target_fleet_id = item.reinforce_fleet_id
 	state.fleets[fleet_id] = fleet
 	if fleet.auto_haul:
 		auto_hauler_fleet_ids[fleet_id] = true
@@ -561,7 +624,58 @@ func _step_shipyard(
 		"ship_name": ship.name,
 		"fuel": ship.fuel,
 		"auto_haul": fleet.auto_haul,
+		"reinforce_fleet_id": fleet.reinforce_target_fleet_id,
 	}))
+
+
+const MAX_SLIPWAYS: int = 4
+const MAX_SHIPYARD_HULL_SCALE: int = 4
+
+
+func apply_upgrade_shipyard(state: WorldState, cmd: Command) -> SimEvent:
+	var planet: Planet = _owned_planet(state, cmd)
+	if planet == null:
+		return _rejected(state, cmd, _planet_error(state, cmd))
+	var target: Array = _building_command_target(state, cmd)
+	if not str(target[2]).is_empty():
+		return _rejected(state, cmd, str(target[2]))
+	var building: BuildingInstance = target[1] as BuildingInstance
+	if building.building_id != "shipyard":
+		return _rejected(state, cmd, "Building %d is not a shipyard" % building.id)
+	if building.paused:
+		return _rejected(state, cmd, "Paused shipyards cannot be upgraded")
+	var type_var: Variant = cmd.payload.get("upgrade_type", "")
+	if not (type_var is String) or not (str(type_var) in ["slipway", "hull_scale"]):
+		return _rejected(state, cmd, "Unknown shipyard upgrade type")
+	var upgrade_type: String = type_var
+	var cost: Dictionary = {}
+	if upgrade_type == "slipway":
+		if building.slipways >= MAX_SLIPWAYS:
+			return _rejected(state, cmd, "Shipyard %d already has the maximum %d slipways" % [building.id, MAX_SLIPWAYS])
+		cost = {"titanium": 40 * building.slipways, "tungsten": 15 * building.slipways, "hull_parts": 2 * building.slipways}
+	else:
+		if building.max_hull_scale >= MAX_SHIPYARD_HULL_SCALE:
+			return _rejected(state, cmd, "Shipyard %d already builds the maximum hull scale %d" % [building.id, MAX_SHIPYARD_HULL_SCALE])
+		cost = {"titanium": 60 * building.max_hull_scale, "tungsten": 25 * building.max_hull_scale, "hull_parts": 4 * building.max_hull_scale}
+	var cost_keys: Array = cost.keys()
+	cost_keys.sort()
+	for key: Variant in cost_keys:
+		if planet.get_stockpile(str(key)) < int(cost[key]):
+			return _rejected(state, cmd, "Planet %d needs %d %s to upgrade shipyard %d" % [planet.id, int(cost[key]), str(key), building.id])
+	for key: Variant in cost_keys:
+		planet.consume_stockpile(str(key), int(cost[key]))
+	if upgrade_type == "slipway":
+		building.slipways += 1
+	else:
+		building.max_hull_scale += 1
+	return SimEvent.new(state.tick, SimEvent.TYPE_SHIPYARD_UPGRADED, {
+		"planet_id": planet.id,
+		"building_instance_id": building.id,
+		"upgrade_type": upgrade_type,
+		"slipways": building.slipways,
+		"max_hull_scale": building.max_hull_scale,
+		"cost": cost,
+	})
 
 
 ## Refuelling may use every unit of local fuel, including the refuel reserve,

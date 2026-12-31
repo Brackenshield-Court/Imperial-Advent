@@ -32,6 +32,8 @@ var system_view: SystemView
 var planet_view: PlanetView
 var planet_scroll: ScrollContainer
 var ship_classes_view: ShipClassesView
+var logistics_board_view: LogisticsBoardView
+var logistics_scroll: ScrollContainer
 var fleet_panel: FleetPanel
 var event_log_panel: EventLogPanel
 
@@ -148,6 +150,13 @@ func _build_ui() -> void:
 	ship_classes_view = ShipClassesView.new()
 	view_stack.add_child(ship_classes_view)
 
+	logistics_scroll = ScrollContainer.new()
+	logistics_scroll.name = "LogisticsScroll"
+	logistics_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	view_stack.add_child(logistics_scroll)
+	logistics_board_view = LogisticsBoardView.new()
+	logistics_scroll.add_child(logistics_board_view)
+
 	var right_panel: PanelContainer = PanelContainer.new()
 	right_panel.custom_minimum_size = Vector2(300, 0)
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -251,6 +260,13 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	row2.add_child(ship_classes_btn)
 	_view_buttons["ship_classes"] = ship_classes_btn
 
+	var logistics_btn: Button = Button.new()
+	logistics_btn.text = "Logistics"
+	logistics_btn.toggle_mode = true
+	logistics_btn.pressed.connect(show_logistics_board_view)
+	row2.add_child(logistics_btn)
+	_view_buttons["logistics"] = logistics_btn
+
 	_breadcrumb_label = Label.new()
 	_breadcrumb_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row2.add_child(_breadcrumb_label)
@@ -340,6 +356,11 @@ func step_single_tick() -> void:
 
 func show_ship_classes_view() -> void:
 	active_view = "ship_classes"
+	_refresh_ui()
+
+
+func show_logistics_board_view() -> void:
+	active_view = "logistics"
 	_refresh_ui()
 
 
@@ -444,6 +465,8 @@ func _refresh_ui() -> void:
 	planet_view.visible = (active_view == "planet")
 	planet_scroll.visible = planet_view.visible
 	ship_classes_view.visible = (active_view == "ship_classes")
+	logistics_scroll.visible = (active_view == "logistics")
+	logistics_board_view.visible = logistics_scroll.visible
 
 	for view_key: Variant in _view_buttons.keys():
 		var btn: Button = _view_buttons[view_key] as Button
@@ -473,6 +496,8 @@ func _refresh_ui() -> void:
 		)
 	elif active_view == "ship_classes":
 		ship_classes_view.refresh(state)
+	elif active_view == "logistics":
+		logistics_board_view.refresh(state, engine)
 
 	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused, debug_reveal_all)
 	event_log_panel.refresh(state, debug_reveal_all)
@@ -488,4 +513,6 @@ func _update_breadcrumb() -> void:
 		parts.append(planet.name)
 	if active_view == "ship_classes":
 		parts = ["Ship Classes"]
+	if active_view == "logistics":
+		parts = ["Logistics Status Board"]
 	_breadcrumb_label.text = "  |  " + " > ".join(parts)

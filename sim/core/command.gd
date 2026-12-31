@@ -16,6 +16,10 @@ const TYPE_SURVEY_SYSTEM: String = "SurveySystem"
 const TYPE_COLONIZE_PLANET: String = "ColonizePlanet"
 const TYPE_SET_BUILDING_PAUSED: String = "SetBuildingPaused"
 const TYPE_DEMOLISH_BUILDING: String = "DemolishBuilding"
+const TYPE_UPGRADE_SHIPYARD: String = "UpgradeShipyard"
+const TYPE_SET_FLEET_TEMPLATE: String = "SetFleetTemplate"
+const TYPE_SET_AUTO_REINFORCE: String = "SetAutoReinforce"
+const TYPE_MERGE_FLEETS: String = "MergeFleets"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -112,7 +116,8 @@ static func set_stock_target(
 	p_resource_id: String,
 	p_target: int,
 	p_priority: int = 1,
-	p_keep: int = -1
+	p_keep: int = -1,
+	p_max_jumps: int = -1
 ) -> Command:
 	var data: Dictionary = {
 		"planet_id": p_planet_id,
@@ -122,6 +127,8 @@ static func set_stock_target(
 	}
 	if p_keep >= 0:
 		data["keep"] = p_keep
+	if p_max_jumps >= 0:
+		data["max_jumps"] = p_max_jumps
 	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_STOCK_TARGET, data)
 
 
@@ -205,11 +212,67 @@ static func queue_ship(
 	p_target_tick: int,
 	p_sequence_number: int,
 	p_planet_id: int,
-	p_ship_class_id: String
+	p_ship_class_id: String,
+	p_reinforce_fleet_id: int = -1
 ) -> Command:
-	return Command.new(p_target_tick, p_sequence_number, TYPE_QUEUE_SHIP, {
+	var data: Dictionary = {
 		"planet_id": p_planet_id,
 		"ship_class_id": p_ship_class_id,
+	}
+	if p_reinforce_fleet_id > 0:
+		data["reinforce_fleet_id"] = p_reinforce_fleet_id
+	return Command.new(p_target_tick, p_sequence_number, TYPE_QUEUE_SHIP, data)
+
+
+static func upgrade_shipyard(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_building_instance_id: int,
+	p_upgrade_type: String
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_UPGRADE_SHIPYARD, {
+		"planet_id": p_planet_id,
+		"building_instance_id": p_building_instance_id,
+		"upgrade_type": p_upgrade_type,
+	})
+
+
+static func set_fleet_template(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_class_id: String,
+	p_target_count: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_FLEET_TEMPLATE, {
+		"fleet_id": p_fleet_id,
+		"class_id": p_class_id,
+		"target_count": p_target_count,
+	})
+
+
+static func set_auto_reinforce(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_enabled: bool
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_AUTO_REINFORCE, {
+		"fleet_id": p_fleet_id,
+		"enabled": p_enabled,
+	})
+
+
+static func merge_fleets(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_source_fleet_id: int,
+	p_target_fleet_id: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_MERGE_FLEETS, {
+		"source_fleet_id": p_source_fleet_id,
+		"target_fleet_id": p_target_fleet_id,
 	})
 
 

@@ -29,6 +29,12 @@ const TYPE_SYSTEM_SURVEYED: String = "SystemSurveyed"
 const TYPE_PLANET_COLONIZED: String = "PlanetColonized"
 const TYPE_BUILDING_PAUSED_CHANGED: String = "BuildingPausedChanged"
 const TYPE_BUILDING_DEMOLISHED: String = "BuildingDemolished"
+const TYPE_HAULER_STUCK: String = "HaulerStuck"
+const TYPE_SHIPYARD_UPGRADED: String = "ShipyardUpgraded"
+const TYPE_FLEET_TEMPLATE_SET: String = "FleetTemplateSet"
+const TYPE_AUTO_REINFORCE_CHANGED: String = "AutoReinforceChanged"
+const TYPE_FLEETS_MERGED: String = "FleetsMerged"
+const TYPE_REINFORCEMENT_STRANDED: String = "ReinforcementStranded"
 
 var tick: int = 0
 var event_type: String = ""

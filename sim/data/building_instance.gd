@@ -12,6 +12,10 @@ var inputs_reserved: bool = false
 var paused: bool = false
 ## Tick on which the current cycle reserved its inputs, or -1 when none are reserved.
 var recipe_started_tick: int = -1
+## Shipyard slipways (parallel ship builds), 1..4.
+var slipways: int = 1
+## Largest hull scale a shipyard can build, 2..4.
+var max_hull_scale: int = 2
 
 
 func _init(p_id: int = 0, p_building_id: String = "", p_slot_type: String = "") -> void:
@@ -32,4 +36,6 @@ func to_dict() -> Dictionary:
 		"inputs_reserved": inputs_reserved,
 		"paused": paused,
 		"recipe_started_tick": recipe_started_tick,
+		"slipways": slipways,
+		"max_hull_scale": max_hull_scale,
 	}

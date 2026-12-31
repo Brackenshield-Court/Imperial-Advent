@@ -12,6 +12,9 @@ var _auto_hauler_fleet_ids: Dictionary = {}
 var _hauling: HaulingSystem = HaulingSystem.new()
 var _surveying_fleet_ids: Dictionary = {}
 var _exploration: ExplorationSystem = ExplorationSystem.new()
+var _auto_reinforce_fleet_ids: Dictionary = {}
+var _reinforcing_fleet_ids: Dictionary = {}
+var _reinforcement: ReinforcementSystem = ReinforcementSystem.new()
 
 
 func _init(p_state: WorldState) -> void:
@@ -31,6 +34,7 @@ func set_state(p_state: WorldState) -> void:
 	_rebuild_active_planets()
 	_rebuild_hauling_indexes()
 	_rebuild_surveying_fleets()
+	_rebuild_reinforcement_indexes()
 
 
 func _rebuild_surveying_fleets() -> void:
@@ -43,6 +47,21 @@ func _rebuild_surveying_fleets() -> void:
 		var fleet: Fleet = state.fleets[key] as Fleet
 		if fleet.survey_ticks_remaining > 0 and not fleet.in_transit:
 			_surveying_fleet_ids[fleet.id] = true
+
+
+func _rebuild_reinforcement_indexes() -> void:
+	_auto_reinforce_fleet_ids.clear()
+	_reinforcing_fleet_ids.clear()
+	if state == null:
+		return
+	var fleet_ids: Array = state.fleets.keys()
+	fleet_ids.sort()
+	for key: Variant in fleet_ids:
+		var fleet: Fleet = state.fleets[key] as Fleet
+		if fleet.auto_reinforce:
+			_auto_reinforce_fleet_ids[fleet.id] = true
+		if fleet.reinforce_target_fleet_id > 0:
+			_reinforcing_fleet_ids[fleet.id] = true
 
 
 func clear_route_cache() -> void:
@@ -217,6 +236,15 @@ func step() -> Array[SimEvent]:
 			cmd_event = _economy.apply_queue_ship(state, cmd, _active_planet_ids)
 		elif cmd.command_type == Command.TYPE_SET_BUILDING_PAUSED:
 			cmd_event = _economy.apply_set_building_paused(state, cmd)
+		elif cmd.command_type == Command.TYPE_UPGRADE_SHIPYARD:
+			cmd_event = _economy.apply_upgrade_shipyard(state, cmd)
+		elif ReinforcementSystem.is_reinforcement_command(cmd.command_type):
+			var tracking: Array[Dictionary] = [
+				_active_fleet_ids, _idle_fleet_ids, _auto_hauler_fleet_ids, _surveying_fleet_ids,
+			]
+			cmd_event = _reinforcement.apply_command(
+				state, cmd, _auto_reinforce_fleet_ids, _reinforcing_fleet_ids, tracking
+			)
 		elif cmd.command_type == Command.TYPE_DEMOLISH_BUILDING:
 			cmd_event = _economy.apply_demolish_building(state, cmd, _active_planet_ids)
 		elif cmd.command_type == Command.TYPE_COLONIZE_PLANET:
@@ -259,6 +287,8 @@ func step() -> Array[SimEvent]:
 	)
 	for ev: SimEvent in economy_events:
 		tick_events.append(ev)
+		if ev.event_type == SimEvent.TYPE_SHIP_COMPLETED and int(ev.data.get("reinforce_fleet_id", -1)) > 0:
+			_reinforcing_fleet_ids[int(ev.data.get("fleet_id", -1))] = true
 
 	var refuel_events: Array[SimEvent] = _economy.step_refuelling(state, _idle_fleet_ids, true)
 	for ev: SimEvent in refuel_events:
@@ -270,6 +300,12 @@ func step() -> Array[SimEvent]:
 	)
 	for ev: SimEvent in hauling_events:
 		tick_events.append(ev)
+
+	# Reinforcement: queue missing template ships and guide replacements home.
+	var reinforcement_events: Array[SimEvent] = _reinforcement.step(
+		state, route_finder, _owned_planet_ids, _auto_reinforce_fleet_ids, _reinforcing_fleet_ids
+	)
+	tick_events.append_array(reinforcement_events)
 
 	# Phase 4: Heartbeat RNG draw
 	HeartbeatSystem.step(state)
