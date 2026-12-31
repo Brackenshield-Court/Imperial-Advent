@@ -4,6 +4,7 @@ extends VBoxContainer
 
 signal system_selected(system_id: int)
 signal open_system_requested(system_id: int)
+signal move_order_requested(fleet_id: int, destination_system_id: int)
 
 var _header_label: Label
 var _system_list: ItemList
@@ -13,12 +14,31 @@ var _open_button: Button
 var _listed_system_ids: Array[int] = []
 var _selected_system_id: int = -1
 var _reveal_all: bool = true
+var map: GalaxyMapView
+var _list_toggle: Button
+var _list_mode: bool = false
+var _selected_fleet_id: int = -1
 
 
 func _init() -> void:
 	name = "GalaxyView"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var mode_row: HBoxContainer = HBoxContainer.new()
+	add_child(mode_row)
+	_list_toggle = Button.new()
+	_list_toggle.name = "GalaxyListToggle"
+	_list_toggle.text = "List"
+	_list_toggle.toggle_mode = true
+	_list_toggle.toggled.connect(set_list_mode)
+	mode_row.add_child(_list_toggle)
+
+	map = GalaxyMapView.new()
+	add_child(map)
+	map.system_selected.connect(func(system_id: int) -> void: system_selected.emit(system_id))
+	map.open_system_requested.connect(func(system_id: int) -> void: open_system_requested.emit(system_id))
+	map.move_order_requested.connect(func(fleet_id: int, destination_system_id: int) -> void: move_order_requested.emit(fleet_id, destination_system_id))
 
 	_header_label = Label.new()
 	_header_label.text = "Galaxy Systems"
@@ -108,6 +128,9 @@ func refresh(
 		_selected_system_id = -1
 
 	_update_summary(state)
+	if map != null:
+		map.refresh(state, _listed_system_ids, selected_id, _selected_fleet_id, reveal_all)
+	_apply_mode()
 
 
 func _update_summary(state: WorldState) -> void:
@@ -170,3 +193,23 @@ func _on_item_activated(index: int) -> void:
 func _on_open_pressed() -> void:
 	if _selected_system_id != -1:
 		open_system_requested.emit(_selected_system_id)
+
+
+func set_list_mode(enabled: bool) -> void:
+	_list_mode = enabled
+	if _list_toggle.button_pressed != enabled:
+		_list_toggle.button_pressed = enabled
+	_apply_mode()
+
+
+func _apply_mode() -> void:
+	if map != null:
+		map.visible = not _list_mode
+	_header_label.visible = _list_mode
+	_system_list.visible = _list_mode
+	_summary_label.visible = _list_mode
+	_open_button.visible = _list_mode
+
+
+func set_selected_fleet(fleet_id: int) -> void:
+	_selected_fleet_id = fleet_id

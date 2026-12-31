@@ -31,6 +31,12 @@ func _init() -> void:
 	_header_label.text = "System View"
 	top_row.add_child(_header_label)
 
+	_orbit = OrbitDiagram.new()
+	add_child(_orbit)
+	_fleet_chips = HBoxContainer.new()
+	_fleet_chips.name = "FleetChips"
+	add_child(_fleet_chips)
+
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -165,3 +171,114 @@ func refresh(
 			fleet_lines.append("%s (Arriving tick %d)" % [fleet.name, fleet.arrival_tick])
 
 	_fleets_label.text = "\n".join(fleet_lines) if not fleet_lines.is_empty() else "None"
+
+	var diagram: Dictionary = build_orbit_diagram(state, system_id, visible_system_set, deposits_visible, reveal_all)
+	_orbit.planets.assign(diagram["planets"])
+	_orbit.queue_redraw()
+	for child: Node in _fleet_chips.get_children():
+		_fleet_chips.remove_child(child)
+		child.queue_free()
+	for fleet_key: Variant in fleet_keys:
+		var fleet: Fleet = state.fleets[fleet_key]
+		if not fleet.in_transit and fleet.system_id == sys.id:
+			var chip: Button = Button.new()
+			chip.text = fleet.name
+			chip.name = "FleetChip_%d" % fleet.id
+			_fleet_chips.add_child(chip)
+
+
+var _orbit: OrbitDiagram
+var _fleet_chips: HBoxContainer
+
+
+class OrbitDiagram extends Control:
+	var planets: Array[Dictionary] = []
+	var star_name: String = ""
+
+	func _init() -> void:
+		name = "OrbitDiagram"
+		custom_minimum_size = Vector2(320, 260)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func _draw() -> void:
+		var center: Vector2 = size * 0.5
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.08))
+		draw_circle(center, 12.0, Color(1.0, 0.85, 0.35))
+		var max_orbit: int = 1
+		for p: Dictionary in planets:
+			max_orbit = maxi(max_orbit, int(p["orbit"]))
+		var max_r: float = maxf(20.0, minf(size.x, size.y) * 0.5 - 18.0)
+		for p: Dictionary in planets:
+			var radius: float = 24.0 + (max_r - 24.0) * float(int(p["orbit"])) / float(max_orbit)
+			var color: Color = p["color"]
+			if str(p["type"]) == "asteroid_belt":
+				var steps: int = 48
+				for i: int in steps:
+					if i % 2 == 0:
+						draw_arc(center, radius, TAU * float(i) / steps, TAU * float(i + 1) / steps, 4, color, 2.0)
+			else:
+				draw_arc(center, radius, 0.0, TAU, 64, Color(0.25, 0.3, 0.42), 1.0)
+			var angle: float = -PI * 0.5 + float(int(p["orbit"])) * 0.9
+			var pos: Vector2 = center + Vector2(cos(angle), sin(angle)) * radius
+			var pr: float = float(p["radius"])
+			draw_circle(pos, pr, color)
+			var badge: String = str(p["badge"])
+			if badge != "":
+				draw_circle(pos + Vector2(pr, -pr), 3.5, Color(0.3, 0.8, 0.45) if badge == "colony" else Color(0.2, 0.75, 0.72))
+			if bool(p["shipyard"]):
+				draw_rect(Rect2(pos + Vector2(-pr - 6, pr), Vector2(5, 5)), Color(0.3, 0.72, 0.95))
+			draw_string(get_theme_default_font(), pos + Vector2(pr + 3, 4), str(p["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.86, 0.89, 0.94))
+
+
+static func planet_color(planet_type: String) -> Color:
+	match planet_type:
+		"terran":
+			return Color(0.35, 0.7, 0.65)
+		"rocky":
+			return Color(0.76, 0.64, 0.45)
+		"icy":
+			return Color(0.75, 0.88, 0.98)
+		"gas_giant":
+			return Color(0.95, 0.6, 0.25)
+		"asteroid_belt":
+			return Color(0.6, 0.58, 0.55)
+	return Color(0.7, 0.7, 0.7)
+
+
+## Draw-list data for the orbit diagram. Planets appear only when the system is
+## explored, and sizes only when it is surveyed, matching the text lists.
+func build_orbit_diagram(state: WorldState, system_id: int, _visible_system_set: Dictionary, deposits_visible: bool, reveal_all: bool = true) -> Dictionary:
+	var out: Array[Dictionary] = []
+	if not state.systems.has(system_id):
+		return {"planets": out}
+	var knowledge: String = state.get_system_knowledge(system_id)
+	var planets_known: bool = reveal_all or ExplorationSystem.knowledge_rank(knowledge) >= ExplorationSystem.knowledge_rank(ExplorationSystem.KNOWLEDGE_EXPLORED)
+	if not planets_known:
+		return {"planets": out}
+	var sys: StarSystem = state.systems[system_id] as StarSystem
+	var ids: Array[int] = sys.planet_ids.duplicate()
+	ids.sort()
+	for planet_id: int in ids:
+		if not state.planets.has(planet_id):
+			continue
+		var planet: Planet = state.planets[planet_id] as Planet
+		var shipyard: bool = false
+		if planet.owner_id == 1:
+			for b: BuildingInstance in planet.buildings:
+				if b.building_id == "shipyard":
+					shipyard = true
+		var badge: String = ""
+		if planet.owner_id == 1:
+			badge = "outpost" if planet.settlement_type == "outpost" else "colony"
+		out.append({
+			"id": planet.id,
+			"name": planet.name,
+			"type": planet.planet_type,
+			"orbit": planet.orbit_index,
+			"radius": (4.0 + float(planet.size) * 1.5) if deposits_visible else 6.0,
+			"color": planet_color(planet.planet_type),
+			"badge": badge,
+			"shipyard": shipyard,
+		})
+	return {"planets": out}
