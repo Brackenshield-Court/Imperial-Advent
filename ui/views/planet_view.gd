@@ -104,6 +104,7 @@ func _init() -> void:
 	add_child(_building_controls)
 	_build_production_controls()
 	_build_logistics_controls()
+	_build_slot_grid()
 	_build_shipyard_controls()
 
 
@@ -168,6 +169,7 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 	_refresh_production_controls(state, planet, deposits_visible)
 	_refresh_logistics_controls(state, planet)
 	_refresh_shipyard_controls(state, planet)
+	_refresh_slot_grid(planet, deposits_visible)
 
 	if not deposits_visible:
 		_deposits_label.text = "Unsurveyed — send a scout to survey size, slots, and deposits"
@@ -1000,3 +1002,212 @@ func _on_set_reserve_pressed() -> void:
 		return
 	_engine.enqueue_command(Command.set_refuel_reserve(_state.tick, 0, planet.id, int(_reserve_input.value)))
 	_after_order()
+
+
+var _slot_grid: VBoxContainer
+var _slot_signature: String = ""
+var history: HistoryRecorder = null
+var _spark_label: Label
+
+
+func set_history(recorder: HistoryRecorder) -> void:
+	history = recorder
+
+
+func _build_slot_grid() -> void:
+	_slot_grid = VBoxContainer.new()
+	_slot_grid.name = "SlotGrid"
+	add_child(_slot_grid)
+	move_child(_slot_grid, 1)
+	_spark_label = Label.new()
+	_spark_label.name = "StockSparklines"
+	_spark_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_spark_label)
+
+
+func _refresh_slot_grid(planet: Planet, deposits_visible: bool) -> void:
+	if _slot_grid == null:
+		return
+	var signature: String = "%d|%d|%s|%s|%s" % [planet.id, planet.owner_id, str(deposits_visible), str(planet.buildings.map(func(b: BuildingInstance) -> String: return "%d:%s:%s:%s" % [b.id, b.building_id, str(b.paused), b.stalled_reason])), str(planet.stockpile)]
+	if signature == _slot_signature and _slot_grid.get_child_count() > 0:
+		_refresh_sparklines(planet)
+		return
+	_slot_signature = signature
+	for child: Node in _slot_grid.get_children():
+		_slot_grid.remove_child(child)
+		child.queue_free()
+
+	var tier: String = planet.settlement_type if planet.settlement_type != "" else ("colony" if planet.owner_id == 1 else "unclaimed")
+	var header: Label = Label.new()
+	header.name = "PlanetHeaderCard"
+	var size_text: String = str(planet.size) if deposits_visible else "unsurveyed"
+	header.text = "%s | %s | %s | size %s" % [planet.name, planet.planet_type, tier, size_text]
+	_slot_grid.add_child(header)
+
+	var energy: ProgressBar = ProgressBar.new()
+	energy.name = "EnergyBar"
+	energy.max_value = maxf(1.0, float(planet.energy_produced))
+	energy.value = float(planet.energy_consumed)
+	energy.show_percentage = false
+	var brownout: bool = planet.energy_consumed > planet.energy_produced
+	var fill: StyleBoxFlat = StyleBoxFlat.new()
+	fill.bg_color = Color(0.9, 0.32, 0.3) if brownout else Color(0.3, 0.72, 0.95)
+	fill.set_corner_radius_all(4)
+	energy.add_theme_stylebox_override("fill", fill)
+	energy.tooltip_text = "Energy %d / %d%s" % [planet.energy_consumed, planet.energy_produced, " (brownout)" if brownout else ""]
+	_slot_grid.add_child(energy)
+
+	if planet.owner_id == 1 and deposits_visible:
+		_add_slot_row("planetary", planet.planetary_slots, planet)
+		_add_slot_row("orbital", planet.orbital_slots, planet)
+		_add_stock_table(planet)
+	_refresh_sparklines(planet)
+
+
+func _add_slot_row(slot_type: String, capacity: int, planet: Planet) -> void:
+	var title: Label = Label.new()
+	title.text = "%s slots" % slot_type.capitalize()
+	_slot_grid.add_child(title)
+	var row: HFlowContainer = HFlowContainer.new()
+	_slot_grid.add_child(row)
+	var occupants: Array[BuildingInstance] = []
+	for b: BuildingInstance in planet.buildings:
+		if b.slot_type == slot_type:
+			occupants.append(b)
+	var tiles: int = maxi(capacity, occupants.size())
+	for i: int in tiles:
+		var tile: PanelContainer = PanelContainer.new()
+		tile.custom_minimum_size = Vector2(150, 64)
+		var box: VBoxContainer = VBoxContainer.new()
+		tile.add_child(box)
+		if i < occupants.size():
+			var b: BuildingInstance = occupants[i]
+			var caption: Label = Label.new()
+			var status: String = "active"
+			var color: Color = Color(0.3, 0.78, 0.45)
+			if b.paused:
+				status = "paused"
+				color = Color(0.55, 0.6, 0.7)
+			elif not b.active or b.stalled_reason != "":
+				status = "stalled"
+				color = Color(0.95, 0.7, 0.25)
+			caption.text = "%s (%s)" % [_building_name(b.building_id), status]
+			caption.add_theme_color_override("font_color", color)
+			box.add_child(caption)
+			var buttons: HBoxContainer = HBoxContainer.new()
+			box.add_child(buttons)
+			var pause: Button = Button.new()
+			pause.name = "SlotPause_%d" % b.id
+			pause.text = "Resume" if b.paused else "Pause"
+			pause.pressed.connect(_on_pause_pressed.bind(b.id))
+			buttons.add_child(pause)
+			var demolish: Button = Button.new()
+			demolish.name = "SlotDemolish_%d" % b.id
+			demolish.text = "Demolish"
+			demolish.pressed.connect(_on_demolish_pressed.bind(b.id))
+			buttons.add_child(demolish)
+		else:
+			var build: MenuButton = MenuButton.new()
+			build.name = "SlotBuild_%s_%d" % [slot_type, i]
+			build.text = "Build ▸"
+			var popup: PopupMenu = build.get_popup()
+			var ids: Array = _building_defs.keys()
+			ids.sort()
+			var index: int = 0
+			for key: Variant in ids:
+				var def: Dictionary = _building_defs[key]
+				if str(def.get("slot_type", "")) != slot_type:
+					continue
+				var allowed: Array = def.get("allowed_planet_types", [])
+				if not allowed.is_empty() and not allowed.has(planet.planet_type):
+					continue
+				var cost: Dictionary = def.get("build_cost", {})
+				var affordable: bool = true
+				var parts: Array[String] = []
+				for res: Variant in cost.keys():
+					parts.append("%s %d" % [str(res), int(cost[res])])
+					if planet.get_stockpile(str(res)) < int(cost[res]):
+						affordable = false
+				popup.add_item("%s (%s)" % [str(def.get("name", key)), ", ".join(parts)], index)
+				popup.set_item_metadata(index, str(def.get("id", key)))
+				if not affordable:
+					popup.set_item_disabled(index, false)
+					popup.set_item_icon_modulate(index, Color(0.9, 0.4, 0.4))
+				index += 1
+			popup.id_pressed.connect(_on_slot_build.bind(popup))
+			box.add_child(build)
+		row.add_child(tile)
+
+
+func _on_slot_build(index: int, popup: PopupMenu) -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	if planet.owner_id != 1:
+		return
+	var building_id: String = str(popup.get_item_metadata(index))
+	_engine.enqueue_queue_building(_state.tick, planet.id, building_id)
+	_after_order()
+
+
+func _add_stock_table(planet: Planet) -> void:
+	var grid: GridContainer = GridContainer.new()
+	grid.name = "StockTable"
+	grid.columns = 7
+	_slot_grid.add_child(grid)
+	for caption: String in ["Resource", "Stock", "Target", "Keep", "Max Jumps", "Priority", "24t"]:
+		var h: Label = Label.new()
+		h.text = caption
+		h.custom_minimum_size = Vector2(80, 0)
+		grid.add_child(h)
+	var keys: Dictionary = {}
+	for source: Dictionary in [planet.stockpile, planet.stock_targets, planet.stock_keep]:
+		for k: Variant in source.keys():
+			keys[str(k)] = true
+	var names: Array = keys.keys()
+	names.sort()
+	for raw: Variant in names:
+		var res: String = str(raw)
+		var stock: int = planet.get_stockpile(res)
+		var arrow: String = ""
+		if history != null:
+			var before: int = history.planet_stock_ago(planet.id, res, 24)
+			if before >= 0:
+				arrow = "↑" if stock > before else ("↓" if stock < before else "→")
+		var cells: Array[String] = [
+			res,
+			str(stock),
+			str(planet.stock_targets.get(res, "-")),
+			str(planet.stock_keep.get(res, "-")),
+			str(planet.stock_max_jumps.get(res, "-")),
+			str(planet.stock_priorities.get(res, "-")),
+			arrow,
+		]
+		for c: String in cells:
+			var cell: Label = Label.new()
+			cell.text = c
+			grid.add_child(cell)
+
+
+func _refresh_sparklines(planet: Planet) -> void:
+	if _spark_label == null:
+		return
+	if history == null or planet.owner_id != 1:
+		_spark_label.text = ""
+		return
+	var lines: Array[String] = []
+	var keys: Array = planet.stockpile.keys()
+	keys.sort()
+	var bars: String = "▁▂▃▄▅▆▇█"
+	for raw: Variant in keys:
+		var series: Array[int] = history.planet_series(planet.id, str(raw))
+		if series.is_empty():
+			continue
+		var hi: int = 1
+		for v: int in series:
+			hi = maxi(hi, v)
+		var spark: String = ""
+		for v: int in series:
+			spark += bars[clampi(int(float(v) / float(hi) * 7.0), 0, 7)]
+		lines.append("%s %s" % [str(raw), spark])
+	_spark_label.text = "\n".join(lines)

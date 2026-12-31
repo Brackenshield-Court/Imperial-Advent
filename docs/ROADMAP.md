@@ -145,7 +145,7 @@ Full save and load built on `to_dict()`.
 
 Done when a loaded game continues exactly as the unsaved one would.
 
-### Slice 13: Basic UI
+### Slice 13: Basic UI (done)
 
 - Interactive 2D star map with pan, zoom, and clicking to select systems; ship and fleet icons; live route lines.
 - Economy and stockpile sparkline charts.

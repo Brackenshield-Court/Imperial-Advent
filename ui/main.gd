@@ -44,6 +44,17 @@ var _reveal_toggle: CheckButton
 var _pause_button: Button
 var _speed_buttons: Dictionary = {}
 var _view_buttons: Dictionary = {}
+var galaxy_map: GalaxyMapView
+var charts_view: ChartsView
+var charts_scroll: ScrollContainer
+var history: HistoryRecorder = HistoryRecorder.new()
+var toast_strip: ToastStrip
+var breadcrumb_bar: HBoxContainer
+var _menu_game: MenuButton
+var _menu_view: MenuButton
+var _menu_debug: MenuButton
+var _seed_field: SpinBox
+var _nav_stack: Array[String] = []
 var _save_message: Label
 var _save_list: ItemList
 const QUICKSAVE_PATH: String = "user://saves/quicksave.json"
@@ -52,6 +63,7 @@ const SAVE_DIR: String = "user://saves"
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = GameTheme.build()
 
 	state = NewGameSetup.create_default_game(DEFAULT_SANDBOX_SEED, DEFAULT_SYSTEM_COUNT)
 	engine = SimulationEngine.new(state)
@@ -73,7 +85,7 @@ func _process(delta: float) -> void:
 	var steps: int = 0
 	while _tick_accumulator >= 1.0 and steps < MAX_TICKS_PER_FRAME:
 		_tick_accumulator -= 1.0
-		engine.step()
+		_consume_events(engine.step())
 		steps += 1
 
 	# Prevent runaway backlog if a frame stalls longer than MAX_TICKS_PER_FRAME.
@@ -85,6 +97,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	_shortcut(event)
 	if event is InputEventKey:
 		var key_ev: InputEventKey = event as InputEventKey
 		if key_ev.pressed and not key_ev.echo and key_ev.keycode == KEY_SPACE:
@@ -133,12 +146,23 @@ func _build_ui() -> void:
 	galaxy_view = GalaxyView.new()
 	galaxy_view.system_selected.connect(_on_galaxy_system_selected)
 	galaxy_view.open_system_requested.connect(open_system)
+	galaxy_view.move_order_requested.connect(_on_move_order_requested)
 	view_stack.add_child(galaxy_view)
+	galaxy_map = galaxy_view.map
+
+	charts_scroll = ScrollContainer.new()
+	charts_scroll.name = "ChartsScroll"
+	charts_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	view_stack.add_child(charts_scroll)
+	charts_view = ChartsView.new()
+	charts_view.set_recorder(history)
+	charts_scroll.add_child(charts_view)
 
 	system_view = SystemView.new()
 	system_view.open_system_requested.connect(open_system)
 	system_view.open_planet_requested.connect(open_planet)
 	system_view.back_to_galaxy_requested.connect(show_galaxy_view)
+	system_view.fleet_selected.connect(_on_fleet_selected)
 	view_stack.add_child(system_view)
 
 	planet_scroll = ScrollContainer.new()
@@ -147,6 +171,7 @@ func _build_ui() -> void:
 	view_stack.add_child(planet_scroll)
 	planet_view = PlanetView.new()
 	planet_view.bind_engine(engine)
+	planet_view.set_history(history)
 	planet_view.open_system_requested.connect(open_system)
 	planet_view.economy_command_queued.connect(_refresh_ui)
 	planet_scroll.add_child(planet_view)
@@ -180,14 +205,23 @@ func _build_ui() -> void:
 	bottom_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vertical_split.add_child(bottom_panel)
 
+	var bottom_box: VBoxContainer = VBoxContainer.new()
+	bottom_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bottom_panel.add_child(bottom_box)
+	toast_strip = ToastStrip.new()
+	toast_strip.toast_activated.connect(_on_toast_activated)
+	bottom_box.add_child(toast_strip)
 	event_log_panel = EventLogPanel.new()
-	bottom_panel.add_child(event_log_panel)
+	event_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bottom_box.add_child(event_log_panel)
 
 
 func _build_top_bar(parent: VBoxContainer) -> void:
 	var bar_vbox: VBoxContainer = VBoxContainer.new()
 	bar_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(bar_vbox)
+	_build_menu_bar(bar_vbox)
 
 	var row1: HBoxContainer = HBoxContainer.new()
 	row1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -271,9 +305,13 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	row2.add_child(logistics_btn)
 	_view_buttons["logistics"] = logistics_btn
 
+	breadcrumb_bar = HBoxContainer.new()
+	breadcrumb_bar.name = "BreadcrumbBar"
+	breadcrumb_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row2.add_child(breadcrumb_bar)
 	_breadcrumb_label = Label.new()
-	_breadcrumb_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row2.add_child(_breadcrumb_label)
+	_breadcrumb_label.visible = false
+	breadcrumb_bar.add_child(_breadcrumb_label)
 
 	var row3: HBoxContainer = HBoxContainer.new()
 	row3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -380,8 +418,15 @@ func set_speed_multiplier(mult: int) -> void:
 func step_single_tick() -> void:
 	if engine == null:
 		return
-	engine.step()
+	_consume_events(engine.step())
 	_refresh_ui()
+
+
+func _consume_events(events: Array) -> void:
+	if history != null:
+		history.sample(state, debug_reveal_all)
+	if toast_strip != null:
+		toast_strip.push_events(events, state, debug_reveal_all)
 
 
 func show_ship_classes_view() -> void:
@@ -491,6 +536,9 @@ func _refresh_ui() -> void:
 		visible_set[sys_id] = true
 
 	galaxy_view.visible = (active_view == "galaxy")
+	if charts_scroll != null:
+		charts_scroll.visible = (active_view == "charts")
+		charts_view.visible = charts_scroll.visible
 	system_view.visible = (active_view == "system")
 	planet_view.visible = (active_view == "planet")
 	planet_scroll.visible = planet_view.visible
@@ -506,7 +554,10 @@ func _refresh_ui() -> void:
 	_update_breadcrumb()
 
 	if active_view == "galaxy":
+		galaxy_view.set_selected_fleet(selected_fleet_id)
 		galaxy_view.refresh(state, visible_ids, selected_system_id, debug_reveal_all)
+	elif active_view == "charts":
+		charts_view.refresh()
 	elif active_view == "system":
 		system_view.refresh(
 			state,
@@ -534,18 +585,44 @@ func _refresh_ui() -> void:
 
 
 func _update_breadcrumb() -> void:
-	var parts: Array[String] = ["Galaxy"]
+	if breadcrumb_bar == null:
+		return
+	for child: Node in breadcrumb_bar.get_children():
+		if child != _breadcrumb_label:
+			breadcrumb_bar.remove_child(child)
+			child.queue_free()
+	var galaxy: Button = Button.new()
+	galaxy.text = "Galaxy"
+	galaxy.flat = true
+	galaxy.pressed.connect(show_galaxy_view)
+	breadcrumb_bar.add_child(galaxy)
 	if (active_view == "system" or active_view == "planet") and state.systems.has(selected_system_id):
+		_add_crumb_separator()
 		var sys: StarSystem = state.systems[selected_system_id]
-		parts.append(sys.name)
+		var sys_btn: Button = Button.new()
+		sys_btn.text = sys.name
+		sys_btn.flat = true
+		sys_btn.pressed.connect(open_system.bind(sys.id))
+		breadcrumb_bar.add_child(sys_btn)
 	if active_view == "planet" and state.planets.has(selected_planet_id):
+		_add_crumb_separator()
 		var planet: Planet = state.planets[selected_planet_id]
-		parts.append(planet.name)
-	if active_view == "ship_classes":
-		parts = ["Ship Classes"]
-	if active_view == "logistics":
-		parts = ["Logistics Status Board"]
-	_breadcrumb_label.text = "  |  " + " > ".join(parts)
+		var planet_btn: Button = Button.new()
+		planet_btn.text = planet.name
+		planet_btn.flat = true
+		planet_btn.pressed.connect(open_planet.bind(planet.id))
+		breadcrumb_bar.add_child(planet_btn)
+	if active_view == "ship_classes" or active_view == "logistics" or active_view == "charts":
+		_add_crumb_separator()
+		var other: Label = Label.new()
+		other.text = {"ship_classes": "Ship Classes", "logistics": "Logistics", "charts": "Charts"}[active_view]
+		breadcrumb_bar.add_child(other)
+
+
+func _add_crumb_separator() -> void:
+	var sep: Label = Label.new()
+	sep.text = "▸"
+	breadcrumb_bar.add_child(sep)
 
 
 func quick_save() -> void:
@@ -580,17 +657,9 @@ func _load_save_path(path: String) -> void:
 		return
 	state = loaded
 	engine.set_state(loaded)
-	if not state.systems.has(selected_system_id):
-		selected_system_id = state.home_system_id
-	if not state.planets.has(selected_planet_id):
-		selected_planet_id = -1
-		if state.systems.has(selected_system_id):
-			var home_sys: StarSystem = state.systems[selected_system_id]
-			if not home_sys.planet_ids.is_empty():
-				selected_planet_id = home_sys.planet_ids[0]
-	if not state.fleets.has(selected_fleet_id):
-		selected_fleet_id = -1
-	_tick_accumulator = 0.0
+	if planet_view != null:
+		planet_view.bind_engine(engine)
+	_reset_view_state()
 	_save_message.text = "Loaded tick %d." % state.tick
 	_refresh_save_list()
 	_refresh_ui()
@@ -614,3 +683,178 @@ func _refresh_save_list() -> void:
 	names.sort()
 	for name: String in names:
 		_save_list.add_item(name)
+
+
+func _build_menu_bar(parent: VBoxContainer) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.name = "MenuBar"
+	parent.add_child(row)
+
+	_menu_game = MenuButton.new()
+	_menu_game.text = "Game"
+	row.add_child(_menu_game)
+	var game: PopupMenu = _menu_game.get_popup()
+	game.add_item("New Game", 0)
+	game.add_item("Save", 1)
+	game.add_item("Quit", 3)
+	var load_menu: PopupMenu = PopupMenu.new()
+	load_menu.name = "LoadMenu"
+	game.add_child(load_menu)
+	game.add_submenu_item("Load", "LoadMenu", 2)
+	load_menu.id_pressed.connect(func(id: int) -> void:
+		_load_save_path(SAVE_DIR.path_join(load_menu.get_item_text(id)))
+	)
+	game.about_to_popup.connect(func() -> void:
+		load_menu.clear()
+		var dir: DirAccess = DirAccess.open(SAVE_DIR)
+		if dir == null:
+			return
+		var names: Array[String] = []
+		for file_name: String in dir.get_files():
+			if file_name.ends_with(".json"):
+				names.append(file_name)
+		names.sort()
+		for i: int in names.size():
+			load_menu.add_item(names[i], i)
+	)
+	game.id_pressed.connect(func(id: int) -> void:
+		match id:
+			0:
+				new_game(int(_seed_field.value))
+			1:
+				quick_save()
+			3:
+				get_tree().quit()
+	)
+
+	_seed_field = SpinBox.new()
+	_seed_field.name = "NewGameSeed"
+	_seed_field.min_value = 0
+	_seed_field.max_value = 999999
+	_seed_field.value = DEFAULT_SANDBOX_SEED
+	_seed_field.prefix = "Seed "
+	row.add_child(_seed_field)
+
+	_menu_view = MenuButton.new()
+	_menu_view.text = "View"
+	row.add_child(_menu_view)
+	var view: PopupMenu = _menu_view.get_popup()
+	var view_names: Array[String] = ["Galaxy", "System", "Planet", "Ship Classes", "Logistics", "Charts"]
+	for i: int in view_names.size():
+		view.add_item(view_names[i], i)
+	view.id_pressed.connect(func(id: int) -> void:
+		match id:
+			0:
+				show_galaxy_view()
+			1:
+				open_system(selected_system_id if selected_system_id != -1 else state.home_system_id)
+			2:
+				open_planet(selected_planet_id)
+			3:
+				show_ship_classes_view()
+			4:
+				show_logistics_board_view()
+			5:
+				show_charts_view()
+	)
+
+	_menu_debug = MenuButton.new()
+	_menu_debug.text = "Debug"
+	row.add_child(_menu_debug)
+	var debug: PopupMenu = _menu_debug.get_popup()
+	debug.add_check_item("Reveal Galaxy", 0)
+	debug.set_item_checked(0, debug_reveal_all)
+	debug.id_pressed.connect(func(_id: int) -> void:
+		set_debug_reveal_all(not debug_reveal_all)
+		debug.set_item_checked(0, debug_reveal_all)
+	)
+
+
+func show_charts_view() -> void:
+	active_view = "charts"
+	_refresh_ui()
+
+
+func breadcrumb_text() -> String:
+	if breadcrumb_bar == null:
+		return ""
+	var parts: Array[String] = []
+	for child: Node in breadcrumb_bar.get_children():
+		if child is Button:
+			parts.append((child as Button).text)
+		elif child is Label and (child as Label).visible and (child as Label).text.strip_edges() not in [">", ""]:
+			parts.append((child as Label).text)
+	return " ▸ ".join(parts)
+
+
+func new_game(seed_value: int) -> void:
+	state = NewGameSetup.create_default_game(seed_value, DEFAULT_SYSTEM_COUNT)
+	engine = SimulationEngine.new(state)
+	if planet_view != null:
+		planet_view.bind_engine(engine)
+	_reset_view_state()
+	if _seed_label != null:
+		_seed_label.text = "Seed: %d" % state.seed
+	_refresh_ui()
+
+
+func _reset_view_state() -> void:
+	selected_system_id = -1
+	selected_planet_id = -1
+	selected_fleet_id = -1
+	active_view = "galaxy"
+	_nav_stack.clear()
+	_tick_accumulator = 0.0
+	if history != null:
+		history.clear()
+	if toast_strip != null:
+		toast_strip.clear()
+	if galaxy_map != null:
+		galaxy_map.center_on_home()
+	if galaxy_view != null:
+		galaxy_view.set_list_mode(false)
+
+
+func _on_toast_activated(kind: String, id: int) -> void:
+	if kind == "planet":
+		open_planet(id)
+	elif kind == "fleet":
+		selected_fleet_id = id
+		_refresh_ui()
+
+
+func _shortcut(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key: InputEventKey = event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	match key.keycode:
+		KEY_1:
+			set_speed_multiplier(1)
+		KEY_2:
+			set_speed_multiplier(2)
+		KEY_3:
+			set_speed_multiplier(5)
+		KEY_G:
+			show_galaxy_view()
+		KEY_L:
+			show_logistics_board_view()
+		KEY_C:
+			show_charts_view()
+		KEY_F5:
+			quick_save()
+		KEY_F9:
+			quick_load()
+		KEY_ESCAPE:
+			_go_back()
+		_:
+			return
+	get_viewport().set_input_as_handled()
+
+
+func _go_back() -> void:
+	if active_view == "planet":
+		open_system(selected_system_id)
+	elif active_view != "galaxy":
+		show_galaxy_view()
