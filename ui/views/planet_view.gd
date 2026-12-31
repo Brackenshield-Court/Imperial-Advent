@@ -104,8 +104,12 @@ func _init() -> void:
 
 	var buildings_title: Label = Label.new()
 	buildings_title.text = "Buildings"
+	# Old text list of buildings. It repeats the slot grid and the Pause/Demolish
+	# rows, so it is hidden but kept in the tree for earlier tests that read it.
+	buildings_title.visible = false
 	add_child(buildings_title)
 	_buildings_label = _add_text_label()
+	_buildings_label.visible = false
 	_building_controls = VBoxContainer.new()
 	_building_controls.name = "BuildingControls"
 	add_child(_building_controls)
@@ -591,6 +595,10 @@ func _refresh_recipe_controls(planet: Planet, pending: Dictionary) -> void:
 		var row: HBoxContainer = _recipe_rows[building.id] as HBoxContainer
 		var label: Label = row.get_child(0) as Label
 		label.text = "%s #%d recipe" % [_building_name(building.building_id), building.id]
+		# The old Buildings text lines carried recipe progress; keep it visible here.
+		if _recipe_defs.has(building.recipe_id):
+			var recipe: Dictionary = _recipe_defs[building.recipe_id]
+			label.text += " | %s %d/%dt" % [building.recipe_id, building.production_progress, int(recipe["ticks"])]
 		var selector: OptionButton = row.get_child(1) as OptionButton
 		var selected: String = str(pending.get(building.id, building.recipe_id))
 		_set_options(selector, options, options, selected)
@@ -1030,7 +1038,7 @@ func _on_set_reserve_pressed() -> void:
 var _slot_grid: VBoxContainer
 var _slot_signature: String = ""
 var history: HistoryRecorder = null
-var _spark_label: Label
+var _spark_box: VBoxContainer
 
 
 func set_history(recorder: HistoryRecorder) -> void:
@@ -1042,10 +1050,9 @@ func _build_slot_grid() -> void:
 	_slot_grid.name = "SlotGrid"
 	add_child(_slot_grid)
 	move_child(_slot_grid, 1)
-	_spark_label = Label.new()
-	_spark_label.name = "StockSparklines"
-	_spark_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_spark_label)
+	_spark_box = VBoxContainer.new()
+	_spark_box.name = "StockSparklines"
+	add_child(_spark_box)
 
 
 func _refresh_slot_grid(planet: Planet, deposits_visible: bool) -> void:
@@ -1213,15 +1220,24 @@ func _add_stock_table(planet: Planet) -> void:
 
 
 func _refresh_sparklines(planet: Planet) -> void:
-	if _spark_label == null:
+	if _spark_box == null:
 		return
+	for child: Node in _spark_box.get_children():
+		_spark_box.remove_child(child)
+		child.queue_free()
 	if history == null or planet.owner_id != 1:
-		_spark_label.text = ""
 		return
-	var lines: Array[String] = []
 	var keys: Array = planet.stockpile.keys()
 	keys.sort()
 	var bars: String = "▁▂▃▄▅▆▇█"
+	var font: Font = get_theme_default_font()
+	var font_size: int = get_theme_default_font_size()
+	# Fixed name column wide enough for the longest resource id, so the bars line up
+	# and never overlap the names.
+	var name_width: float = 0.0
+	for raw: Variant in keys:
+		name_width = maxf(name_width, font.get_string_size(str(raw), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	name_width = ceilf(name_width) + 12.0
 	for raw: Variant in keys:
 		var series: Array[int] = history.planet_series(planet.id, str(raw))
 		if series.is_empty():
@@ -1232,8 +1248,17 @@ func _refresh_sparklines(planet: Planet) -> void:
 		var spark: String = ""
 		for v: int in series:
 			spark += bars[clampi(int(float(v) / float(hi) * 7.0), 0, 7)]
-		lines.append("%s %s" % [str(raw), spark])
-	_spark_label.text = "\n".join(lines)
+		var row: HBoxContainer = HBoxContainer.new()
+		var name_label: Label = Label.new()
+		name_label.name = "SparkName_%s" % str(raw)
+		name_label.text = str(raw)
+		name_label.custom_minimum_size = Vector2(name_width, 0)
+		row.add_child(name_label)
+		var bar_label: Label = Label.new()
+		bar_label.name = "SparkBars_%s" % str(raw)
+		bar_label.text = spark
+		row.add_child(bar_label)
+		_spark_box.add_child(row)
 
 
 var _shipyard_card: PanelContainer

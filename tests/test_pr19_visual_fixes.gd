@@ -63,7 +63,7 @@ func _run() -> void:
 		home.planetary_slots = maxi(home.planetary_slots, 20)
 		home.orbital_slots = maxi(home.orbital_slots, 10)
 		EconomySystem.create_building(state, home, defs["shipyard"] as Dictionary)
-	for _i: int in 3:
+	for _i: int in 12:
 		_main.call("step_single_tick")
 	_main.call("open_planet", home.id)
 	await _settle()

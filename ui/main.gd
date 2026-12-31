@@ -609,14 +609,21 @@ func _add_crumb_separator() -> void:
 	breadcrumb_bar.add_child(sep)
 
 
+func _set_save_message(text: String) -> void:
+	if _save_message != null:
+		_save_message.text = text
+	if toast_strip != null and toast_strip.has_method("push_message"):
+		toast_strip.call("push_message", text)
+
+
 func quick_save() -> void:
 	if state == null:
 		return
 	var err: Error = SaveSystem.save_to_file(state, QUICKSAVE_PATH)
 	if err != OK:
-		_save_message.text = "Save failed."
+		_set_save_message("Save failed.")
 		return
-	_save_message.text = "Saved tick %d." % state.tick
+	_set_save_message("Saved tick %d." % state.tick)
 	_refresh_save_list()
 
 
@@ -633,18 +640,18 @@ func _on_save_file_selected(index: int) -> void:
 func _load_save_path(path: String) -> void:
 	var result: Dictionary = SaveSystem.load_from_file(path)
 	if not bool(result.get("ok", false)):
-		_save_message.text = str(result.get("error", "Load failed."))
+		_set_save_message(str(result.get("error", "Load failed.")))
 		return
 	var loaded: WorldState = result.get("state") as WorldState
 	if loaded == null:
-		_save_message.text = "Load failed."
+		_set_save_message("Load failed.")
 		return
 	state = loaded
 	engine.set_state(loaded)
 	if planet_view != null:
 		planet_view.bind_engine(engine)
 	_reset_view_state()
-	_save_message.text = "Loaded tick %d." % state.tick
+	_set_save_message("Loaded tick %d." % state.tick)
 	_refresh_save_list()
 	_refresh_ui()
 
