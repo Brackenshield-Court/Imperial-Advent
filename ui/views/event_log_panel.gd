@@ -268,6 +268,31 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 					building_name, instance_id, "paused" if bool(d.get("paused", false)) else "resumed", planet_name
 				]
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
+	if ev.event_type == SimEvent.TYPE_HAULER_STUCK:
+		return "[Tick %d] %s: Fleet #%d stuck in %s for %d ticks (%s)" % [
+			ev.tick, ev.event_type, int(d.get("fleet_id", -1)), _sys_name(state, int(d.get("system_id", -1))),
+			int(d.get("idle_ticks", 0)), str(d.get("reason", "")),
+		]
+	if ev.event_type == SimEvent.TYPE_SHIPYARD_UPGRADED:
+		var upgrade: String = "slipway" if str(d.get("upgrade_type", "")) == "slipway" else "hull scale tier"
+		return "[Tick %d] %s: Shipyard #%d on %s gained a %s (slipways %d, max hull scale %d)" % [
+			ev.tick, ev.event_type, int(d.get("building_instance_id", -1)),
+			_hauling_planet_name(state, int(d.get("planet_id", -1))), upgrade,
+			int(d.get("slipways", 0)), int(d.get("max_hull_scale", 0)),
+		]
+	if ev.event_type == SimEvent.TYPE_FLEET_TEMPLATE_SET:
+		return "[Tick %d] %s: Fleet #%d template %s = %d" % [
+			ev.tick, ev.event_type, int(d.get("fleet_id", -1)), str(d.get("class_id", "")), int(d.get("target_count", 0)),
+		]
+	if ev.event_type == SimEvent.TYPE_AUTO_REINFORCE_CHANGED:
+		return "[Tick %d] %s: Fleet #%d auto-reinforce %s" % [
+			ev.tick, ev.event_type, int(d.get("fleet_id", -1)), "enabled" if bool(d.get("enabled", false)) else "disabled",
+		]
+	if ev.event_type == SimEvent.TYPE_FLEETS_MERGED:
+		return "[Tick %d] %s: Fleet #%d merged into Fleet #%d in %s (%d ships moved, %d ships now)" % [
+			ev.tick, ev.event_type, int(d.get("source_fleet_id", -1)), int(d.get("target_fleet_id", -1)),
+			_sys_name(state, int(d.get("system_id", -1))), int(d.get("ships_moved", 0)), int(d.get("target_ship_count", 0)),
+		]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]

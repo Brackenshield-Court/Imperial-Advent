@@ -669,14 +669,29 @@ func _test_scale() -> void:
 	var owned: Array[Planet] = [home]
 	var candidates: Array[Planet] = []
 	var hops_by_id: Dictionary = {}
+	# Breadth-first hop counts from the home system, limited to 5 hops.
+	var hops_by_system: Dictionary = {home.system_id: 0}
+	var frontier: Array[int] = [home.system_id]
+	var depth: int = 0
+	while not frontier.is_empty() and depth < 5:
+		depth += 1
+		var next_frontier: Array[int] = []
+		for system_id: int in frontier:
+			var system: StarSystem = state.systems[system_id] as StarSystem
+			for lane_id: int in system.lane_ids:
+				var lane: Lane = state.lanes[lane_id] as Lane
+				var other: int = lane.system_b_id if lane.system_a_id == system_id else lane.system_a_id
+				if not hops_by_system.has(other):
+					hops_by_system[other] = depth
+					next_frontier.append(other)
+		frontier = next_frontier
 	for key: Variant in ids:
 		var p: Planet = state.planets[key]
 		if p.owner_id != 0 or p.system_id == home.system_id:
 			continue
-		var hops: int = Pathfinder.find_route(state, home.system_id, p.system_id).size()
-		if hops <= 0 or hops > 5:
+		if not hops_by_system.has(p.system_id):
 			continue
-		hops_by_id[p.id] = hops
+		hops_by_id[p.id] = int(hops_by_system[p.system_id])
 		candidates.append(p)
 	candidates.sort_custom(func(a: Planet, b: Planet) -> bool:
 		if int(hops_by_id[a.id]) != int(hops_by_id[b.id]):

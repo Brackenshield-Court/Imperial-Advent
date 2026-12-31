@@ -387,3 +387,24 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - Demolishing removes a building and frees its slot immediately, with no refund.
    - Switching a production building to a different recipe refunds the reserved inputs of the abandoned cycle when at most 2 ticks have passed since that cycle reserved them. `RecipeChanged` reports `refunded`.
    - Supersedes: Slice 6 decision 4, where switching recipes always discarded reserved inputs without refund.
+
+
+## Decisions of 2026-12-30 (Slice 11 logistics at scale, shipyards, and reinforcement)
+
+1. **Distance limits and stuck haulers**
+   - `Planet.stock_max_jumps` limits source-to-destination hops per resource; 0 is unlimited. `SetStockTarget` stores the limit and treats an omitted limit as unlimited.
+   - An auto-hauler that is idle and blocked for 12 ticks records its last decision as `stuck_reason` and emits `HaulerStuck` once per reason. Haulers with no unmet demand are idle, not stuck.
+   - `HaulingSystem.build_status_board` is read-only and explains each shortage with a fixed reason ladder.
+   - The 2,000-system logistics scale test stays in Slice 11.
+
+2. **Upgradable shipyards**
+   - Fresh shipyards have 1 slipway and max hull scale 2, so earlier behavior is unchanged for single shipyards.
+   - Each active, powered, unpaused shipyard contributes its slipways as parallel slots, assigned from the front of the queue to ships within its hull scale. Two separate shipyards on one planet therefore build two ships in parallel.
+   - `QueueShip` requires a shipyard on the planet with sufficient max hull scale. Paused shipyards cannot be upgraded.
+   - `TEST-freighter` is a tier-3 large hauler.
+
+3. **Fleet templates, auto-reinforcement, and merging**
+   - Auto-reinforcement queues at most one `QueueShip` per missing template slot per tick at the nearest capable, funded owned shipyard, counting queued, pending, and in-flight replacements.
+   - Replacement fleets are not auto-haulers. They fly to the parent fleet when current fuel covers the route and otherwise wait without issuing orders that would be rejected.
+   - `MergeFleets` moves the source fleet's ships and cargo into the target and removes the source. Both fleets must be idle and in the same system.
+   - Supersedes: the open question on whether to defer the logistics scale test, and informs the open question on fleet splitting and merging by adding merging.

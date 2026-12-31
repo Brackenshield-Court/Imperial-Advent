@@ -40,6 +40,15 @@ var _colonize_planet: OptionButton
 var _colonize_button: Button
 var _outpost_button: Button
 
+var _reinforce_box: VBoxContainer
+var _reinforce_label: Label
+var _template_class: OptionButton
+var _template_count: SpinBox
+var _template_button: Button
+var _reinforce_toggle: Button
+var _merge_selector: OptionButton
+var _merge_button: Button
+
 
 func _init() -> void:
 	name = "FleetPanel"
@@ -63,6 +72,7 @@ func _init() -> void:
 	_hauling_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_hauling_label)
 	_build_logistics_controls()
+	_build_reinforcement_controls()
 
 	var ships_title: Label = Label.new()
 	ships_title.text = "Ships"
@@ -143,6 +153,7 @@ func refresh(
 		_selected_fleet_id = -1
 
 	_refresh_selected_fleet(state, engine, visible_system_ids, paused)
+	_refresh_reinforcement(state, _selected_fleet())
 
 
 func _refresh_selected_fleet(
@@ -157,6 +168,7 @@ func _refresh_selected_fleet(
 		_mode_button.visible = false
 		_manual_box.visible = false
 		_ships_label.text = ""
+		_reinforce_box.visible = false
 		_dest_selector.clear()
 		_dest_system_ids.clear()
 		_selected_dest_id = -1
@@ -630,6 +642,129 @@ func _after_logistics_order() -> void:
 		var fleet: Fleet = _selected_fleet()
 		if fleet != null:
 			_refresh_hauling(_cached_state, fleet)
+
+
+func _build_reinforcement_controls() -> void:
+	_reinforce_box = VBoxContainer.new()
+	_reinforce_box.name = "ReinforcementControls"
+	add_child(_reinforce_box)
+	var title: Label = Label.new()
+	title.text = "Fleet Template & Reinforcement"
+	_reinforce_box.add_child(title)
+	_reinforce_label = Label.new()
+	_reinforce_label.name = "ReinforcementSummary"
+	_reinforce_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reinforce_box.add_child(_reinforce_label)
+
+	var row: HFlowContainer = HFlowContainer.new()
+	_reinforce_box.add_child(row)
+	_template_class = OptionButton.new()
+	_template_class.name = "FleetTemplateClass"
+	row.add_child(_template_class)
+	var classes: Dictionary = ContentLoader.load_ship_classes()
+	var ids: Array = classes.keys()
+	ids.sort()
+	for key: Variant in ids:
+		_template_class.add_item(str(key))
+		_template_class.set_item_metadata(_template_class.item_count - 1, str(key))
+	_template_count = SpinBox.new()
+	_template_count.name = "FleetTemplateCount"
+	_template_count.min_value = 0
+	_template_count.max_value = 100
+	_template_count.step = 1
+	_template_count.prefix = "Target"
+	row.add_child(_template_count)
+	_template_button = Button.new()
+	_template_button.name = "SetFleetTemplateButton"
+	_template_button.text = "Set Template"
+	_template_button.pressed.connect(_on_template_pressed)
+	row.add_child(_template_button)
+
+	_reinforce_toggle = Button.new()
+	_reinforce_toggle.name = "AutoReinforceToggle"
+	_reinforce_toggle.text = "Enable Auto-Reinforce"
+	_reinforce_toggle.pressed.connect(_on_reinforce_toggle_pressed)
+	_reinforce_box.add_child(_reinforce_toggle)
+
+	var merge_row: HFlowContainer = HFlowContainer.new()
+	_reinforce_box.add_child(merge_row)
+	_merge_selector = OptionButton.new()
+	_merge_selector.name = "MergeFleetSelector"
+	merge_row.add_child(_merge_selector)
+	_merge_button = Button.new()
+	_merge_button.name = "MergeFleetButton"
+	_merge_button.text = "Merge Into Selected"
+	_merge_button.pressed.connect(_on_merge_pressed)
+	merge_row.add_child(_merge_button)
+	_reinforce_box.visible = false
+
+
+func _refresh_reinforcement(state: WorldState, fleet: Fleet) -> void:
+	_reinforce_box.visible = fleet != null
+	if fleet == null:
+		return
+	var lines: Array[String] = []
+	var keys: Array = fleet.target_composition.keys()
+	keys.sort()
+	for key: Variant in keys:
+		lines.append("%s: %d" % [str(key), int(fleet.target_composition[key])])
+	var template_text: String = ", ".join(lines) if not lines.is_empty() else "none"
+	var summary: String = "Template: %s\nAuto-Reinforce: %s" % [template_text, "ON" if fleet.auto_reinforce else "OFF"]
+	if fleet.reinforce_target_fleet_id > 0:
+		summary += "\nReinforcing Fleet #%d" % fleet.reinforce_target_fleet_id
+	if fleet.stuck_reason != "":
+		summary += "\nStuck: %s (%d idle ticks)" % [fleet.stuck_reason, fleet.idle_ticks]
+	_reinforce_label.text = summary
+	_reinforce_toggle.text = "Disable Auto-Reinforce" if fleet.auto_reinforce else "Enable Auto-Reinforce"
+	_reinforce_toggle.disabled = _cached_engine == null
+	_template_button.disabled = _cached_engine == null or _template_class.item_count == 0
+
+	var previous: int = -1
+	if _merge_selector.selected >= 0 and _merge_selector.selected < _merge_selector.item_count:
+		previous = int(_merge_selector.get_item_metadata(_merge_selector.selected))
+	_merge_selector.clear()
+	var ids: Array = state.fleets.keys()
+	ids.sort()
+	if not fleet.in_transit:
+		for key: Variant in ids:
+			var other: Fleet = state.fleets[key] as Fleet
+			if other.id == fleet.id or other.in_transit or other.system_id != fleet.system_id:
+				continue
+			_merge_selector.add_item("%s (#%d)" % [other.name, other.id])
+			_merge_selector.set_item_metadata(_merge_selector.item_count - 1, other.id)
+			if other.id == previous:
+				_merge_selector.select(_merge_selector.item_count - 1)
+	_merge_button.disabled = _cached_engine == null or _merge_selector.item_count == 0
+	_merge_selector.visible = _merge_selector.item_count > 0
+	_merge_button.visible = _merge_selector.item_count > 0
+
+
+func _on_template_pressed() -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet == null or _cached_engine == null or _template_class.selected < 0:
+		return
+	var class_id: String = str(_template_class.get_item_metadata(_template_class.selected))
+	_cached_engine.enqueue_command(Command.set_fleet_template(
+		_cached_state.tick, 0, fleet.id, class_id, int(_template_count.value)
+	))
+	_after_logistics_order()
+
+
+func _on_reinforce_toggle_pressed() -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet == null or _cached_engine == null:
+		return
+	_cached_engine.enqueue_command(Command.set_auto_reinforce(_cached_state.tick, 0, fleet.id, not fleet.auto_reinforce))
+	_after_logistics_order()
+
+
+func _on_merge_pressed() -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet == null or _cached_engine == null or _merge_selector.selected < 0:
+		return
+	var source_id: int = int(_merge_selector.get_item_metadata(_merge_selector.selected))
+	_cached_engine.enqueue_command(Command.merge_fleets(_cached_state.tick, 0, source_id, fleet.id))
+	_after_logistics_order()
 
 
 func _build_colonize_controls() -> void:

@@ -2,7 +2,7 @@
 
 Each call to `SimulationEngine.step()` advances the simulation by exactly **1 tick (1 game hour)** in a strict, deterministic phase order:
 
-1. **Command Phase (`MovementSystem.apply_command`, `EconomySystem` building commands, `HaulingSystem` commands)**
+1. **Command Phase (`MovementSystem.apply_command`, `EconomySystem` building commands, `HaulingSystem` commands, `ReinforcementSystem` commands)**
    - Pops all queued `Command` objects where `target_tick <= state.tick`.
    - Sorts due commands by `(target_tick, sequence_number)`.
    - Uses `Pathfinder` (via `SimulationEngine`'s per-engine route cache) over `StarSystem.lane_ids` to validate and compute routes.
@@ -67,3 +67,12 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
 6. **Event Recording & Tick Advance**
    - Appends all `SimEvent`s produced in this tick to `state.event_log`.
    - Increments `state.tick += 1` and returns the tick's events.
+
+
+## Slice 11 additions
+
+- `SetStockTarget` accepts `max_jumps` (0 = unlimited) and stores it in `Planet.stock_max_jumps`. Haul matching and assignment skip supply routes longer than the destination limit.
+- After planning, `HaulingSystem` tracks `Fleet.idle_ticks`. A hauler blocked for 12 ticks emits `HaulerStuck` once per blocking reason. `HaulingSystem.build_status_board` returns shortages with starvation reasons, active assignments, and auto-hauler health without mutating state.
+- `UpgradeShipyard` raises a shipyard's `slipways` or `max_hull_scale` (caps 4) for a stock cost. `QueueShip` checks hull scale. Ship construction advances up to as many queued ships per tick as the active slipways provide, skipping ships above a yard's hull scale.
+- `SetFleetTemplate`, `SetAutoReinforce`, and `MergeFleets` are handled by `ReinforcementSystem`.
+- **Reinforcement phase (`ReinforcementSystem.step`)**, after hauling: visits `_auto_reinforce_fleet_ids` and `_reinforcing_fleet_ids` in ascending ID order. It queues missing template ships at the nearest capable funded owned shipyard and sends completed replacements to merge into their parent fleet when fuel allows.

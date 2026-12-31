@@ -63,6 +63,9 @@ func refresh(state: WorldState) -> void:
 		var role_text: String = design.role if not design.role.is_empty() else "unspecified"
 		_add_label(entry, design.name)
 		_add_label(entry, "Role: %s" % role_text)
+		var scale_names: Array[String] = ["Small", "Medium", "Large", "Capital"]
+		var scale_index: int = clampi(design.hull_scale, 1, 4) - 1
+		_add_label(entry, "Hull scale: %d (%s)" % [design.hull_scale, scale_names[scale_index]])
 		_add_label(entry, "Cost: %s" % (", ".join(cost) if not cost.is_empty() else "none"))
 		_add_label(entry, "Build time: %d ticks" % design.build_ticks)
 		_add_label(entry, "Cargo: %d" % design.cargo_capacity)

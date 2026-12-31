@@ -131,7 +131,7 @@ Done when a starved planet gets supplies from a surplus planet with no manual ha
 
 Done when the player can colonize a surveyed planet and it joins the logistics network.
 
-### Slice 11: Logistics at scale and the status board
+### Slice 11: Logistics at scale and the status board (done)
 
 - Add distance limits to the stock targets and priorities, and detect stuck or idle haulers.
 - A text board showing shortages, requests, assignments and why a planet is starved.
