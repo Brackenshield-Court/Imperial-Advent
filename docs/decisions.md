@@ -408,3 +408,22 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - Replacement fleets are not auto-haulers. They fly to the parent fleet when current fuel covers the route, otherwise wait for local refuelling or use owned fuel stops along the route. If no progress is possible, they are marked stranded and stop counting toward the template. Automatic orders use only shipyards that can deliver to the parent.
    - `MergeFleets` moves the source fleet's ships and cargo into the target and removes the source. Both fleets must be idle and in the same system, with no active haul job or survey. The merged fleet keeps the target's `auto_haul` setting.
    - Supersedes: the open question on whether to defer the logistics scale test, and informs the open question on fleet splitting and merging by adding merging.
+
+
+## Decisions of 2026-12-30 (Slice 12 save and load)
+
+1. **Save format**
+   - A save is one UTF-8 JSON document with sorted keys and the envelope `format`, `schema_version` 1, `game_version`, `saved_tick`, and `world`.
+   - `rng_state`, `seed`, and `last_heartbeat_roll` are stored as decimal strings so 64-bit values round-trip exactly.
+   - `StarSystem.position` stays `{"x": ..., "y": ...}`.
+   - The full event log is saved. Truncation is post-MVP.
+   - Engine indexes are not saved. `SimulationEngine.set_state()` rebuilds them after a load.
+
+2. **Load safety**
+   - `SaveSystem.deserialize` builds a new `WorldState` and returns `ok=false` with a readable error for invalid JSON, a wrong format, a future schema version, or missing world data.
+   - The running game is replaced only after a successful load.
+   - `_migrate` is a no-op hook for later schema versions.
+
+3. **UI**
+   - Save and Load use the quick-save file `user://saves/quicksave.json`. The save list loads any `.json` file in `user://saves/`.
+   - `Debug: Reveal Galaxy` remains a UI setting and is not saved.

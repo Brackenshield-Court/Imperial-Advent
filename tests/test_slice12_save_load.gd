@@ -187,10 +187,33 @@ func _script(e: SimulationEngine, step_index: int) -> void:
 				if b.building_id == "titanium_mine" or b.building_id == "solar_array":
 					e.enqueue_command(Command.set_building_paused(t, 0, home.id, b.id, true))
 					break
+		18:
+			for b: BuildingInstance in home.buildings:
+				if b.building_id == "ore_refinery" and not b.recipe_id.is_empty():
+					e.enqueue_command(Command.set_building_recipe(t, 0, home.id, b.id, b.recipe_id))
+					break
 		20:
 			for b: BuildingInstance in home.buildings:
 				if b.paused:
 					e.enqueue_command(Command.set_building_paused(t, 0, home.id, b.id, false))
+					break
+		22:
+			var scout4: Fleet = _fleet_with_role(state, "scout")
+			if scout4 != null and not scout4.in_transit:
+				for pid: int in (state.systems[scout4.system_id] as StarSystem).planet_ids:
+					var planet: Planet = state.planets[pid] as Planet
+					if planet.owner_id == 0:
+						e.enqueue_command(Command.colonize_planet(t, 0, scout4.id, planet.id))
+						break
+		26:
+			var ids: Array = state.fleets.keys()
+			ids.sort()
+			if ids.size() >= 2:
+				e.enqueue_command(Command.merge_fleets(t, 0, int(ids[1]), int(ids[0])))
+		28:
+			for b: BuildingInstance in home.buildings:
+				if b.building_id == "titanium_mine":
+					e.enqueue_command(Command.demolish_building(t, 0, home.id, b.id))
 					break
 		24:
 			var hauler: Fleet = _fleet_with_role(state, "hauler")

@@ -139,7 +139,7 @@ Done when the player can colonize a surveyed planet and it joins the logistics n
 
 Done when a 2,000-system galaxy with many haulers stays within the time budget and every shortage can be explained on the board. Whether to defer the scale test is an open question.
 
-### Slice 12: Save and load
+### Slice 12: Save and load (done)
 
 Full save and load built on `to_dict()`.
 
