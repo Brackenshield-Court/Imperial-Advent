@@ -491,3 +491,6 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
 6. **Unchanged**
    - Starting titanium is unchanged, pending a decision.
    - Reveal Galaxy stays on by default.
+
+7. **Starting titanium**
+   - Starting titanium 100, unchanged; the plateau at ~46 against the shipyard's 50 is held for Slice 14 by owner decision.
