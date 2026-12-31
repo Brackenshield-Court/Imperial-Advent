@@ -16,13 +16,26 @@ git pull --ff-only origin main
 ./tests/check.sh
 ```
 
-Create and push a version tag.
+The primary way to cut a release is to publish it from the GitHub web UI:
+
+1. Open the repository's **Releases** page and select **Draft a new release**.
+2. In the tag box, enter a new tag such as `v0.1.0`, and choose **Create new tag**.
+3. Set the target to `main`.
+4. Add a title and notes if wanted, then select **Publish release**.
+
+Publishing creates the tag, and that tag push starts the workflow. The workflow builds the tagged commit and attaches the release files to the release that was just published. It does not change the release title or notes.
+
+Draft releases are not supported. Saving a draft does not create a tag, so it does not start the workflow, and the workflow does not look for or fill draft releases. Select **Publish release** to create the tag and start a build. If a draft already uses the same tag, the workflow's attempt to create a release fails.
+
+The tag must be `v` followed directly by the version, for example `v0.1.0`. The first release used the tag `v.0.1.0`, with an extra dot after the `v`; the workflow accepts that tag, but new tags should not include the extra dot.
+
+The same workflow also starts when a `v*` tag is pushed from a terminal:
 
 ```bash
-git tag vX.Y.Z && git push origin vX.Y.Z
+git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Replace `vX.Y.Z` with the version, for example `v0.1.0`. Use `v` followed by letters, digits, dots, underscores, or hyphens. A tag containing a hyphen, such as `v0.2.0-rc.1`, creates a prerelease.
+Use `v` followed by letters, digits, dots, underscores, or hyphens. A tag containing a hyphen, such as `v0.2.0-rc.1`, creates a prerelease. A tag pushed without a release causes the workflow to create the release, with a generated title and notes.
 
 To run the workflow manually, open **Actions**, select **Build and Publish Game Release**, choose **Run workflow**, select the `main` branch, and enter the tag. The workflow must be on the default branch for GitHub to show the manual run option. Manual runs started from any other branch or tag fail. Manual runs also publish a GitHub Release.
 
@@ -31,7 +44,15 @@ To run the workflow manually, open **Actions**, select **Build and Publish Game 
 
 Every release, whether started manually or by pushing a tag, must build a commit that is reachable from `origin/main`. The workflow fetches full history and checks this with `git merge-base --is-ancestor`. The publish job checks it again before publishing, and also confirms that an existing tag still points to the commit that was built.
 
-If a release for the tag already exists, the workflow fails by default. To replace its matching assets, start a manual run from `main` and enable **overwrite**, which defaults to false. A run started by pushing a tag never replaces an existing release. Overwriting leaves the release title and notes unchanged. It is not atomic: if an upload fails partway, the release can contain a mix of old and new files, and `SHA256SUMS.txt` may not match. Rebuilding can produce different checksums. Avoid re-releasing a published version when possible; use a new version for fixes.
+If a release for the tag already exists and has no assets, the workflow attaches the three release files to it. This applies on a tag push and on a manual run, and it covers a release published from the web UI, which exists before the workflow finishes. The upload does not use `--clobber`, so if an asset with the same name appears between the check and the upload, the upload fails instead of replacing it. The release title and notes are left unchanged. After uploading to an empty release, the workflow reads the release again and fails unless its assets are exactly the three expected files: the Linux archive, the Windows archive, and `SHA256SUMS.txt`.
+
+Filling an empty release is not atomic. If one of the three uploads fails partway, the release can keep some of the files, and a later run fails because the release already has assets. The workflow does not delete anything automatically. To recover, start a manual run from `main` for the same tag with **overwrite** enabled, then verify the downloaded files against `SHA256SUMS.txt`. Overwriting replaces only assets with the same names. If the final asset check failed because the release has an extra file, remove that extra file from the release as well.
+
+If a release for the tag already exists and has any assets, the workflow fails by default. To replace its matching assets, start a manual run from `main` and enable **overwrite**, which defaults to false. A run started by pushing a tag never replaces assets on a release that already has them. Overwriting leaves the release title and notes unchanged. It is not atomic: if an upload fails partway, the release can contain a mix of old and new files, and `SHA256SUMS.txt` may not match. Rebuilding can produce different checksums. Avoid re-releasing a published version when possible; use a new version for fixes.
+
+If the existing release is immutable, the workflow fails without changing it. Use a new version.
+
+The workflow creates a new release only when the release lookup for the tag returns HTTP status 404, read from the HTTP response status line. Any other lookup error fails the workflow without creating or changing a release.
 
 The workflow has three jobs:
 
@@ -113,13 +134,15 @@ The checksums come from [SHA512-SUMS.txt](https://github.com/godotengine/godot/r
 
 | Action | Version | Commit SHA | Source |
 | --- | --- | --- | --- |
-| `actions/checkout` | v4.4.0 | `11d5960a326750d5838078e36cf38b85af677262` | https://github.com/actions/checkout/tree/11d5960a326750d5838078e36cf38b85af677262 |
-| `actions/upload-artifact` | v4.6.2 | `ea165f8d65b6e75b540449e92b4886f43607fa02` | https://github.com/actions/upload-artifact/tree/ea165f8d65b6e75b540449e92b4886f43607fa02 |
-| `actions/download-artifact` | v4.3.0 | `d3f86a106a0bac45b974a628896c90dbdf5c8093` | https://github.com/actions/download-artifact/tree/d3f86a106a0bac45b974a628896c90dbdf5c8093 |
+| `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` | https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1 |
+| `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | https://github.com/actions/upload-artifact/tree/cf430e030ddbb5b0abf93d22962f4752f3646cd9 |
+| `actions/download-artifact` | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | https://github.com/actions/download-artifact/tree/9000827ccba6bdab643e8b6fd33ac0654aef8333 |
 | `actions/attest-build-provenance` | v4.2.2 | `4d101475d8b20a2381f78447822ac1eab6504dd8` | https://github.com/actions/attest-build-provenance/tree/4d101475d8b20a2381f78447822ac1eab6504dd8 |
 | `actions/attest` (called by `actions/attest-build-provenance`) | v4.2.1 | `508db95dd578ae2727ebd6217d5ba78e4fbda05d` | https://github.com/actions/attest/tree/508db95dd578ae2727ebd6217d5ba78e4fbda05d |
 
-Each action version tag was resolved to its commit through the GitHub API. GitHub reports valid signatures on the pinned commits of `actions/download-artifact`, `actions/attest-build-provenance`, and the nested `actions/attest`. Attestations are stored through GitHub's attestations service. For this public repository, signing uses the public Sigstore service, which records the attestation in a public transparency log. No separate signing key is stored in the repository.
+Each action version tag was resolved to its commit through the GitHub API. GitHub reports valid signatures on the pinned commits of `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact`, `actions/attest-build-provenance`, and the nested `actions/attest`.
+
+`actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, and `actions/download-artifact` v8.0.2 run on Node.js 24. They replace versions that targeted the deprecated Node.js 20. `actions/attest-build-provenance` v4.2.2 is a composite action whose nested `actions/attest` v4.2.1 already runs on Node.js 24, so it is unchanged. The release notes for the new versions were checked for breaking changes. `actions/checkout` v7 blocks checking out fork pull requests on `pull_request_target` and `workflow_run`, which this workflow does not use, and `persist-credentials: false` is still supported. `actions/upload-artifact` v7 still archives uploads by default, so the artifact name and layout are unchanged. `actions/download-artifact` v8 fails on a digest mismatch by default, which is stricter than before, and still extracts zipped artifacts. These versions need Actions Runner 2.327.1 or newer; GitHub-hosted runners meet that. Attestations are stored through GitHub's attestations service. For this public repository, signing uses the public Sigstore service, which records the attestation in a public transparency log. No separate signing key is stored in the repository.
 
 ### Other runner software
 
