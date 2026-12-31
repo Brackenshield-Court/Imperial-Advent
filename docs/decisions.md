@@ -418,6 +418,7 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - `StarSystem.position` stays `{"x": ..., "y": ...}`.
    - The full event log is saved. Truncation is post-MVP.
    - Engine indexes are not saved. `SimulationEngine.set_state()` rebuilds them after a load.
+   - Any future float field inside a payload or event dictionary must never hold whole values, because whole-number floats are coerced to int on load.
 
 2. **Load safety**
    - `SaveSystem.deserialize` builds a new `WorldState` and returns `ok=false` with a readable error for invalid JSON, a wrong format, a future schema version, or missing world data.
