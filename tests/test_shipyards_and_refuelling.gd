@@ -160,7 +160,7 @@ func _test_building_definition() -> void:
 	var def: Dictionary = ContentLoader.load_buildings().get("shipyard", {})
 	var expected: Dictionary = {
 		"id": "shipyard", "name": "Orbital Shipyard", "slot_type": "orbital",
-		"allowed_planet_types": ["rocky", "icy", "gas_giant", "asteroid_belt"],
+		"allowed_planet_types": ["rocky", "terran", "icy", "gas_giant", "asteroid_belt"],
 		"extracts_resource": "", "base_output_per_tick": 0, "energy_output": 0,
 		"energy_use": 4, "upkeep": {},
 		"build_cost": {"titanium": 50, "tungsten": 20, "hull_parts": 2},

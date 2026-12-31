@@ -215,6 +215,15 @@ func step() -> Array[SimEvent]:
 			cmd_event = _economy.apply_set_building_recipe(state, cmd)
 		elif cmd.command_type == Command.TYPE_QUEUE_SHIP:
 			cmd_event = _economy.apply_queue_ship(state, cmd, _active_planet_ids)
+		elif cmd.command_type == Command.TYPE_SET_BUILDING_PAUSED:
+			cmd_event = _economy.apply_set_building_paused(state, cmd)
+		elif cmd.command_type == Command.TYPE_DEMOLISH_BUILDING:
+			cmd_event = _economy.apply_demolish_building(state, cmd, _active_planet_ids)
+		elif cmd.command_type == Command.TYPE_COLONIZE_PLANET:
+			cmd_event = _economy.apply_colonize_planet(
+				state, cmd, _active_planet_ids, _owned_planet_ids,
+				_active_fleet_ids, _idle_fleet_ids, _auto_hauler_fleet_ids, _surveying_fleet_ids
+			)
 		elif cmd.command_type == Command.TYPE_SURVEY_SYSTEM:
 			cmd_event = ExplorationSystem.apply_survey_system(state, cmd, _surveying_fleet_ids)
 		elif HaulingSystem.is_hauling_command(cmd.command_type):

@@ -13,6 +13,9 @@ const TYPE_HAUL_LOAD: String = "HaulLoad"
 const TYPE_HAUL_UNLOAD: String = "HaulUnload"
 const TYPE_QUEUE_SHIP: String = "QueueShip"
 const TYPE_SURVEY_SYSTEM: String = "SurveySystem"
+const TYPE_COLONIZE_PLANET: String = "ColonizePlanet"
+const TYPE_SET_BUILDING_PAUSED: String = "SetBuildingPaused"
+const TYPE_DEMOLISH_BUILDING: String = "DemolishBuilding"
 
 var target_tick: int = 0
 var sequence_number: int = 0
@@ -217,6 +220,46 @@ static func survey_system(
 ) -> Command:
 	return Command.new(p_target_tick, p_sequence_number, TYPE_SURVEY_SYSTEM, {
 		"fleet_id": p_fleet_id,
+	})
+
+
+static func colonize_planet(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_fleet_id: int,
+	p_planet_id: int,
+	p_mode: String = "auto"
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_COLONIZE_PLANET, {
+		"fleet_id": p_fleet_id,
+		"planet_id": p_planet_id,
+		"mode": p_mode,
+	})
+
+
+static func set_building_paused(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_building_instance_id: int,
+	p_paused: bool
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_BUILDING_PAUSED, {
+		"planet_id": p_planet_id,
+		"building_instance_id": p_building_instance_id,
+		"paused": p_paused,
+	})
+
+
+static func demolish_building(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_building_instance_id: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_DEMOLISH_BUILDING, {
+		"planet_id": p_planet_id,
+		"building_instance_id": p_building_instance_id,
 	})
 
 

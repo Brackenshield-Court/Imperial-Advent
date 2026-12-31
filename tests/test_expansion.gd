@@ -253,9 +253,10 @@ func _test_outposts() -> void:
 
 	# Asteroid belt outpost with auto mode; fleet holds only the outpost ship afterwards? fleet 5 still has scout.
 	var belt_fleet: Fleet = _fleet(state, 7, 2, ["TEST-outpost"])
+	var belt_ship: int = belt_fleet.ship_ids[0]
 	events = _colonize(e, 7, 11, "auto")
 	_check(_events(events, "PlanetColonized").size() == 1 and _settlement(belt) == "outpost", "Auto mode with only an outpost ship establishes an outpost on an asteroid belt")
-	_check(not state.fleets.has(7) and not state.ships.has(belt_fleet.ship_ids[0]) if belt_fleet.ship_ids.size() > 0 else false, "Consuming the last ship removes the fleet and ship")
+	_check(not state.fleets.has(7) and not state.ships.has(belt_ship), "Consuming the last ship removes the fleet and ship")
 	_check(not (e.get("_idle_fleet_ids") as Dictionary).has(7), "Removed fleet leaves idle tracking")
 
 	# Colony ship alone cannot settle a gas giant, and explicit colony mode is rejected there.
@@ -293,6 +294,8 @@ func _test_colonies() -> void:
 	var outpost: Planet = _planet(up_state, 21, 2, "rocky", 3, {"titanium_ore": 1})
 	var of: Fleet = _fleet(up_state, 5, 2, ["TEST-outpost"])
 	var cf: Fleet = _fleet(up_state, 6, 2, ["TEST-colony"])
+	var colony_ship: int = cf.ship_ids[0]
+	var outpost_ship: int = of.ship_ids[0]
 	var ue: SimulationEngine = SimulationEngine.new(up_state)
 	_colonize(ue, 5, 21, "outpost")
 	_check(_settlement(outpost) == "outpost", "Fixture outpost established")
@@ -302,8 +305,8 @@ func _test_colonies() -> void:
 	_check(_settlement(outpost) == "colony" and outpost.owner_id == 1, "Upgrade sets settlement_type colony")
 	_check(outpost.get_stockpile("titanium") == before_titanium + 40, "Upgrade delivers colony starter supplies")
 	_check(_count_buildings(outpost, "solar_array") == 1, "Upgrade does not add a second free solar array")
-	_check(not up_state.fleets.has(6) and cf.ship_ids.size() == 1, "Upgrade consumes the colony ship and empty fleet")
-	_check(not up_state.fleets.has(5) and of.ship_ids.size() == 1, "Outpost fleet was consumed earlier")
+	_check(not up_state.fleets.has(6) and not up_state.ships.has(colony_ship), "Upgrade consumes the colony ship and empty fleet")
+	_check(not up_state.fleets.has(5) and not up_state.ships.has(outpost_ship), "Outpost fleet was consumed earlier")
 	_check(_rejected(_colonize(ue, 5, 21, "colony")), "Already-owned colony cannot be colonized again")
 
 
@@ -484,28 +487,28 @@ func _switch(e: SimulationEngine, instance_id: int, recipe: String) -> Array[Sim
 
 func _test_recipe_grace() -> void:
 	# refine_uranium takes 4 ticks, so the cycle is still reserved after 3 ticks.
-	for case: Array in [[0, true], [1, true], [2, true], [3, false]]:
-		var wait: int = int(case[0])
-		var expect_refund: bool = bool(case[1])
+	for elapsed: int in [0, 1, 2, 3]:
+		var expect_refund: bool = elapsed <= 2
 		var g: Dictionary = _grace_fixture()
 		var e: SimulationEngine = g["engine"]
 		var p: Planet = g["planet"]
 		var refinery: BuildingInstance = g["refinery"]
 		var changed: Array[SimEvent] = _switch(e, refinery.id, "refine_uranium")
-		_check(changed.size() == 1 and refinery.inputs_reserved, "Grace fixture starts a uranium cycle (wait %d)" % wait)
+		_check(changed.size() == 1 and refinery.inputs_reserved, "Grace fixture starts a uranium cycle (elapsed %d)" % elapsed)
 		var started: int = int(refinery.get("recipe_started_tick")) if refinery.get("recipe_started_tick") != null else -99
-		_check(started >= 0, "Reserving inputs records recipe_started_tick (wait %d)" % wait)
-		for _i: int in wait:
+		_check(started >= 0, "Reserving inputs records recipe_started_tick (elapsed %d)" % elapsed)
+		while started >= 0 and (g["state"] as WorldState).tick - started < elapsed:
 			e.step()
-		_check(refinery.inputs_reserved, "Uranium cycle still reserved after %d extra ticks" % wait)
+		_check(refinery.inputs_reserved, "Uranium cycle still reserved %d ticks after it started" % elapsed)
+		_check(started < 0 or (g["state"] as WorldState).tick - started == maxi(elapsed, 1), "Grace switch happens %d ticks after the cycle started" % elapsed)
 		var ore_before: int = p.get_stockpile("uranium_ore")
 		changed = _switch(e, refinery.id, "refine_titanium")
-		_check(changed.size() == 1, "Switch succeeds (wait %d)" % wait)
+		_check(changed.size() == 1, "Switch succeeds (elapsed %d)" % elapsed)
 		if changed.size() == 1:
-			_check(changed[0].data.has("refunded") and bool(changed[0].data.get("refunded", not expect_refund)) == expect_refund, "Switch after %d ticks: refunded should be %s, got %s" % [wait, str(expect_refund), str(changed[0].data.get("refunded", "<missing>"))])
+			_check(changed[0].data.has("refunded") and bool(changed[0].data.get("refunded", not expect_refund)) == expect_refund, "Switch after %d ticks: refunded should be %s, got %s" % [elapsed, str(expect_refund), str(changed[0].data.get("refunded", "<missing>"))])
 		var refund: int = 4 if expect_refund else 0
 		# The switch step may immediately reserve titanium ore for the new recipe.
-		_check(p.get_stockpile("uranium_ore") == ore_before + refund, "Switch after %d ticks: uranium ore %d, expected %d" % [wait, p.get_stockpile("uranium_ore"), ore_before + refund])
+		_check(p.get_stockpile("uranium_ore") == ore_before + refund, "Switch after %d ticks: uranium ore %d, expected %d" % [elapsed, p.get_stockpile("uranium_ore"), ore_before + refund])
 		_check(int(refinery.get("recipe_started_tick")) == e.state.tick - 1 if refinery.inputs_reserved and refinery.get("recipe_started_tick") != null else true, "New cycle records its own start tick")
 
 	# Switching when nothing is reserved reports refunded=false.
@@ -724,20 +727,17 @@ func _test_multi_seed() -> void:
 		home.stock_targets["titanium"] = 0
 		home.stock_keep["titanium"] = 20
 		home.stockpile["fuel"] = 300
-		target.stock_targets["titanium"] = 30
+		target.stock_targets["titanium"] = 80
 		target.stock_priorities["titanium"] = 2
 		var delivered: bool = false
 		for _i: int in 400:
 			e.step()
-			if target.get_stockpile("titanium") >= 30:
-				delivered = true
+			for ev: SimEvent in _events(state.event_log, "HaulDelivered"):
+				if int(ev.data.get("planet_id", -1)) == target.id and int(ev.data.get("fleet_id", -1)) == 21 and str(ev.data.get("resource_id", "")) == "titanium":
+					delivered = true
+			if delivered:
 				break
-		_check(delivered, tag + "hauler autonomously supplies the new colony, got %d" % target.get_stockpile("titanium"))
-		var manual: bool = false
-		for ev: SimEvent in _events(state.event_log, "HaulDelivered"):
-			if int(ev.data.get("planet_id", -1)) == target.id and int(ev.data.get("fleet_id", -1)) == 21:
-				manual = true
-		_check(manual, tag + "delivery to new colony came from the automatic hauler")
+		_check(delivered, tag + "hauler autonomously supplies the new colony, stock %d" % target.get_stockpile("titanium"))
 		_check(_events(state.event_log, "OrderRejected").is_empty(), tag + "no rejected orders")
 		if delivered:
 			completed += 1

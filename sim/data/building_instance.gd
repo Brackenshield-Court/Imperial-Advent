@@ -9,6 +9,9 @@ var stalled_reason: String = ""
 var recipe_id: String = ""
 var production_progress: int = 0
 var inputs_reserved: bool = false
+var paused: bool = false
+## Tick on which the current cycle reserved its inputs, or -1 when none are reserved.
+var recipe_started_tick: int = -1
 
 
 func _init(p_id: int = 0, p_building_id: String = "", p_slot_type: String = "") -> void:
@@ -27,4 +30,6 @@ func to_dict() -> Dictionary:
 		"recipe_id": recipe_id,
 		"production_progress": production_progress,
 		"inputs_reserved": inputs_reserved,
+		"paused": paused,
+		"recipe_started_tick": recipe_started_tick,
 	}
