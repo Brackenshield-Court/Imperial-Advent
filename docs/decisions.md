@@ -447,3 +447,12 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
 
 4. **Deferred polish**
    - The sortable logistics table and fleet-panel switches and spin boxes from section 2.6 were not included in this slice.
+
+5. **Candidates for the post-review fix PR**
+   - Restyle the shipyard card in the planet view.
+   - Once the build has been played, hide the old named planet controls that duplicate figures already shown in the new panels.
+
+6. **Map layers**
+   - The galaxy map keeps a static layer for systems, lanes, knowledge rings, and ownership badges, and a dynamic layer for fleets, routes, selection, and hover.
+   - The static layer is rebuilt only when visibility, knowledge, ownership, or the galaxy changes. Ownership is keyed on a signature of owned planets, not on the tick.
+   - Positions are cached in world space. Pan and zoom are applied with `draw_set_transform`.
