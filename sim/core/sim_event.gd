@@ -34,6 +34,7 @@ const TYPE_SHIPYARD_UPGRADED: String = "ShipyardUpgraded"
 const TYPE_FLEET_TEMPLATE_SET: String = "FleetTemplateSet"
 const TYPE_AUTO_REINFORCE_CHANGED: String = "AutoReinforceChanged"
 const TYPE_FLEETS_MERGED: String = "FleetsMerged"
+const TYPE_FLEET_OVER_TEMPLATE: String = "FleetOverTemplate"
 const TYPE_REINFORCEMENT_STRANDED: String = "ReinforcementStranded"
 
 var tick: int = 0

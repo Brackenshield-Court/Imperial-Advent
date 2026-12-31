@@ -142,6 +142,7 @@ func _apply_merge(
 			var other: Fleet = state.fleets[int(key)] as Fleet
 			if other.reinforce_target_fleet_id == source_id:
 				other.reinforce_target_fleet_id = target_id
+	_note_over_template(state, target)
 	return SimEvent.new(state.tick, SimEvent.TYPE_FLEETS_MERGED, {
 		"source_fleet_id": source_id,
 		"target_fleet_id": target_id,
@@ -500,3 +501,30 @@ static func _merge_allowed(fleet: Fleet) -> bool:
 
 func to_dict() -> Dictionary:
 	return {}
+
+
+func _note_over_template(state: WorldState, fleet: Fleet) -> void:
+	if fleet.target_composition.is_empty():
+		return
+	var counts: Dictionary = {}
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if ship == null or not state.ship_designs.has(ship.design_id):
+			continue
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		var class_id: String = design.class_id
+		counts[class_id] = int(counts.get(class_id, 0)) + 1
+	var over: bool = false
+	for class_id: Variant in counts.keys():
+		var wanted: int = int(fleet.target_composition.get(str(class_id), 0))
+		if int(counts[class_id]) > wanted:
+			over = true
+			break
+	if not over:
+		return
+	state.event_log.append(SimEvent.new(state.tick, SimEvent.TYPE_FLEET_OVER_TEMPLATE, {
+		"fleet_id": fleet.id,
+		"ship_count": fleet.ship_ids.size(),
+	}))
