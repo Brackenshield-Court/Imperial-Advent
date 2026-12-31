@@ -20,6 +20,7 @@ func _initialize() -> void:
 		_test_indexes()
 		_test_scale()
 		_test_gitignore()
+	_test_over_template()
 	var packed: PackedScene = load("res://ui/main.tscn") as PackedScene
 	if packed != null:
 		_main = packed.instantiate() as Control
@@ -601,3 +602,52 @@ func _test_ui_smoke() -> void:
 	_check(label != null and not label.text.is_empty(), "Failed UI load shows an error label")
 	var list: ItemList = _main.find_child("SaveFileList", true, false) as ItemList
 	_check(list != null and list.item_count >= 1, "Main UI lists save files")
+
+
+func _test_over_template() -> void:
+	var state: WorldState = NewGameSetup.create_default_game(1, 30)
+	NewGameSetup.register_test_ship_classes(state)
+	var design_id: int = -1
+	for key: Variant in state.ship_designs:
+		if (state.ship_designs[key] as ShipDesign).class_id == "TEST-scout":
+			design_id = int(key)
+			break
+	_check(design_id > 0, "TEST-scout design exists for the over-template test")
+	if design_id < 0:
+		return
+	var home: int = state.home_system_id
+	state.ships[101] = Ship.new(101, "A", design_id)
+	state.ships[102] = Ship.new(102, "B", design_id)
+	var a: Fleet = Fleet.new(201, "Target", home, [101] as Array[int])
+	var b: Fleet = Fleet.new(202, "Source", home, [102] as Array[int])
+	a.target_composition = {"TEST-scout": 1}
+	state.fleets[201] = a
+	state.fleets[202] = b
+	var e: SimulationEngine = SimulationEngine.new(state)
+	e.enqueue_command(Command.merge_fleets(state.tick, 0, 202, 201))
+	e.step()
+	var notes: int = 0
+	for ev: SimEvent in state.event_log:
+		if ev.event_type == "FleetOverTemplate":
+			notes += 1
+	_check(state.fleets.has(201) and (state.fleets[201] as Fleet).ship_ids.size() == 2, "Merge combines the fleets")
+	_check(notes == 1, "A merge over the template count emits one FleetOverTemplate note, got %d" % notes)
+
+	var under: WorldState = NewGameSetup.create_default_game(1, 30)
+	NewGameSetup.register_test_ship_classes(under)
+	under.ships[101] = Ship.new(101, "A", design_id)
+	under.ships[102] = Ship.new(102, "B", design_id)
+	var c: Fleet = Fleet.new(201, "Target", under.home_system_id, [101] as Array[int])
+	var d: Fleet = Fleet.new(202, "Source", under.home_system_id, [102] as Array[int])
+	c.target_composition = {"TEST-scout": 2}
+	under.fleets[201] = c
+	under.fleets[202] = d
+	var e2: SimulationEngine = SimulationEngine.new(under)
+	e2.enqueue_command(Command.merge_fleets(under.tick, 0, 202, 201))
+	e2.step()
+	var notes2: int = 0
+	for ev: SimEvent in under.event_log:
+		if ev.event_type == "FleetOverTemplate":
+			notes2 += 1
+	_check((under.fleets[201] as Fleet).ship_ids.size() == 2, "Within-template merge still combines the fleets")
+	_check(notes2 == 0, "A merge that stays within the template emits no FleetOverTemplate note")
