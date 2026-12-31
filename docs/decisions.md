@@ -392,7 +392,7 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
 ## Decisions of 2026-12-30 (Slice 11 logistics at scale, shipyards, and reinforcement)
 
 1. **Distance limits and stuck haulers**
-   - `Planet.stock_max_jumps` limits source-to-destination hops per resource; 0 is unlimited. `SetStockTarget` stores the limit and treats an omitted limit as unlimited.
+   - `Planet.stock_max_jumps` limits source-to-destination hops per resource; 0 is unlimited. `SetStockTarget` stores an explicit non-negative limit. An omitted or negative limit keeps the stored one; only an explicit 0 makes the limit unlimited.
    - An auto-hauler that is idle and blocked for 12 ticks records its last decision as `stuck_reason` and emits `HaulerStuck` once per reason. Haulers with no unmet demand are idle, not stuck.
    - `HaulingSystem.build_status_board` is read-only and explains each shortage with a fixed reason ladder.
    - The 2,000-system logistics scale test stays in Slice 11.
@@ -405,6 +405,6 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
 
 3. **Fleet templates, auto-reinforcement, and merging**
    - Auto-reinforcement queues at most one `QueueShip` per missing template slot per tick at the nearest capable, funded owned shipyard, counting queued, pending, and in-flight replacements.
-   - Replacement fleets are not auto-haulers. They fly to the parent fleet when current fuel covers the route and otherwise wait without issuing orders that would be rejected.
-   - `MergeFleets` moves the source fleet's ships and cargo into the target and removes the source. Both fleets must be idle and in the same system.
+   - Replacement fleets are not auto-haulers. They fly to the parent fleet when current fuel covers the route, otherwise wait for local refuelling or use owned fuel stops along the route. If no progress is possible, they are marked stranded and stop counting toward the template. Automatic orders use only shipyards that can deliver to the parent.
+   - `MergeFleets` moves the source fleet's ships and cargo into the target and removes the source. Both fleets must be idle and in the same system, with no active haul job or survey. The merged fleet keeps the target's `auto_haul` setting.
    - Supersedes: the open question on whether to defer the logistics scale test, and informs the open question on fleet splitting and merging by adding merging.
