@@ -397,7 +397,7 @@ func _test_fog(main: Control) -> void:
 	main.call("open_planet", known_planet.id)
 	_check(str(main.get("active_view")) == "planet", "Explored planet must open under fog")
 	_check(
-		str(planet_view.call("get_deposits_text")) == "Unrevealed — survey this system to reveal deposits",
+		str(planet_view.call("get_deposits_text")) == "Unsurveyed — send a scout to survey size, slots, and deposits",
 		"Explored planet must show survey guidance, got: %s" % str(planet_view.call("get_deposits_text"))
 	)
 

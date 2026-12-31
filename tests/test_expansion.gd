@@ -625,7 +625,7 @@ func _test_expansion_ui() -> void:
 	var fresh: Planet = _planet(state, 82, 2, "icy", 3, {})
 	planet_view.call("refresh", state, fresh.id, false)
 	var hidden: Array[Button] = _buttons(planet_view, "Colonize")
-	_check(hidden.is_empty() or hidden[0].disabled, "Unsurveyed planet does not offer colonization")
+	_check(hidden.is_empty() or hidden[0].disabled or not hidden[0].is_visible_in_tree(), "Unsurveyed planet does not offer colonization")
 	state.system_knowledge[2] = "surveyed"
 
 	planet_view.call("refresh", state, home.id, true)

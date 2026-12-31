@@ -772,7 +772,7 @@ func _test_planet_view() -> void:
 	state.event_log = original_log
 
 	view.call("refresh", state, home.id, false)
-	_check(str(view.call("get_deposits_text")).contains("Unrevealed"), "Hidden deposits must remain hidden")
+	_check(str(view.call("get_deposits_text")).contains("Unsurveyed"), "Hidden deposits must remain hidden")
 
 	var empty_planet: Planet = _add_planet(state, 999999, "rocky", {}, 0, 1)
 	view.call("refresh", state, empty_planet.id, true)

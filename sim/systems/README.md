@@ -13,6 +13,10 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
 
    - `QueueShip` validates ownership, a completed shipyard, a known ship class, and local stock. It pays the full cost, appends to the planet's ship queue, and emits `ShipQueued`. Invalid orders emit `OrderRejected`.
    - `MoveFleet` rejects routes that any fuel-using ship cannot finish. A reroute checks only the new hops after the current jump.
+   - `ColonizePlanet` validates an idle fleet in the planet's system, a surveyed system (when empire knowledge is initialized), and a matching colony or outpost ship. It claims or upgrades the planet, delivers starter supplies and fleet cargo, places a free solar array when possible, consumes the ship, registers the planet as owned and active, and emits `PlanetColonized`.
+   - `SetBuildingPaused` pauses or resumes a building on an owned planet and recomputes energy. `DemolishBuilding` removes a building without refund and frees its slot. Both emit their own events.
+   - `SetBuildingRecipe` refunds reserved inputs when switching to a different recipe within 2 ticks of the cycle start, and reports `refunded` in `RecipeChanged`.
+   - On an outpost, `PlaceBuilding` and `QueueBuilding` reject non-extractor planetary buildings.
    - `SurveySystem` validates an idle fleet with a scout ship that is not already surveying, in a system below `surveyed`. Success starts a 4-tick survey and emits `SurveyStarted`; failure emits `OrderRejected`. An accepted `MoveFleet` cancels a survey in progress.
 
 2. **Movement Phase (`MovementSystem.step`)**
@@ -31,6 +35,7 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
    - Iterates only `_active_planet_ids` (planets with at least one building, construction queue item, or ship queue item, rebuilt in `set_state()`) in ascending integer ID order.
    - Advances the front construction item by one tick. On completion, creates the building with its default recipe and emits `ConstructionCompleted`.
    - At the end of each 24 elapsed ticks, deducts daily upkeep atomically from the planet stockpile. Buildings stalled for missing upkeep retry each tick.
+   - Paused buildings are skipped by upkeep, energy, extraction, production, and ship construction.
    - Recomputes instantaneous local energy. If demand exceeds production, all energy-consuming buildings stall.
    - Active extractors add `base_output_per_tick * deposit richness` to the local stockpile. Status transitions emit `BuildingStalled` or `BuildingResumed`.
    - In building order, production buildings reserve all recipe inputs at the start of a cycle. If any input is missing, they stall with `missing_inputs` without deducting anything and retry on later ticks.

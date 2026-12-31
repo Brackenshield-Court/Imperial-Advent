@@ -35,6 +35,11 @@ var _cached_state: WorldState = null
 var _cached_engine: SimulationEngine = null
 var _reveal_all: bool = true
 
+var _colonize_box: VBoxContainer
+var _colonize_planet: OptionButton
+var _colonize_button: Button
+var _outpost_button: Button
+
 
 func _init() -> void:
 	name = "FleetPanel"
@@ -160,6 +165,7 @@ func _refresh_selected_fleet(
 		_hint_label.text = ""
 		_survey_button.disabled = true
 		_survey_label.text = ""
+		_colonize_box.visible = false
 		return
 
 	var fleet: Fleet = state.fleets[_selected_fleet_id]
@@ -178,6 +184,7 @@ func _refresh_selected_fleet(
 
 	_refresh_hauling(state, fleet)
 	_refresh_survey(state, fleet)
+	_refresh_colonize(state, fleet)
 
 	var ship_lines: Array[String] = []
 	for ship_id: int in fleet.ship_ids:
@@ -623,3 +630,91 @@ func _after_logistics_order() -> void:
 		var fleet: Fleet = _selected_fleet()
 		if fleet != null:
 			_refresh_hauling(_cached_state, fleet)
+
+
+func _build_colonize_controls() -> void:
+	_colonize_box = VBoxContainer.new()
+	_colonize_box.name = "ColonizeControls"
+	add_child(_colonize_box)
+	var row: HBoxContainer = HBoxContainer.new()
+	_colonize_box.add_child(row)
+	_colonize_planet = OptionButton.new()
+	_colonize_planet.name = "ColonizePlanetSelector"
+	_colonize_planet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonize_planet.item_selected.connect(_on_colonize_planet_selected)
+	row.add_child(_colonize_planet)
+	_colonize_button = Button.new()
+	_colonize_button.name = "FleetColonizeButton"
+	_colonize_button.text = "Colonize"
+	_colonize_button.pressed.connect(_on_fleet_colonize.bind("colony"))
+	row.add_child(_colonize_button)
+	_outpost_button = Button.new()
+	_outpost_button.name = "FleetOutpostButton"
+	_outpost_button.text = "Establish Outpost"
+	_outpost_button.pressed.connect(_on_fleet_colonize.bind("outpost"))
+	row.add_child(_outpost_button)
+	_colonize_box.visible = false
+
+
+func _refresh_colonize(state: WorldState, fleet: Fleet) -> void:
+	if _colonize_box == null:
+		_build_colonize_controls()
+	var surveyed: bool = state.system_knowledge.is_empty() or state.get_system_knowledge(fleet.system_id) == ExplorationSystem.KNOWLEDGE_SURVEYED
+	var has_colony: bool = PlanetView._fleet_has_role(state, fleet, "colony")
+	var has_outpost: bool = PlanetView._fleet_has_role(state, fleet, "outpost")
+	if fleet.in_transit or not surveyed or not (has_colony or has_outpost) or not state.systems.has(fleet.system_id):
+		_colonize_box.visible = false
+		return
+	var previous: String = _selected_meta(_colonize_planet)
+	var ids: Array[int] = (state.systems[fleet.system_id] as StarSystem).planet_ids.duplicate()
+	ids.sort()
+	var values: Array[String] = []
+	var captions: Array[String] = []
+	for planet_id: int in ids:
+		if not state.planets.has(planet_id):
+			continue
+		var planet: Planet = state.planets[planet_id] as Planet
+		var colony_target: bool = planet.is_surface() and (planet.owner_id == 0 or (planet.owner_id == 1 and planet.settlement_type == "outpost"))
+		if planet.owner_id != 0 and not colony_target:
+			continue
+		values.append(str(planet_id))
+		captions.append("%s (%s) — %s" % [planet.name, planet.planet_type, PlanetView.settlement_label(planet)])
+	if values.is_empty():
+		_colonize_box.visible = false
+		return
+	_colonize_box.visible = true
+	_fill_options(_colonize_planet, values, captions)
+	var index: int = values.find(previous)
+	_colonize_planet.select(index if index >= 0 else 0)
+	_update_colonize_buttons(state, fleet)
+
+
+func _update_colonize_buttons(state: WorldState, fleet: Fleet) -> void:
+	var planet_text: String = _selected_meta(_colonize_planet)
+	if not planet_text.is_valid_int() or not state.planets.has(int(planet_text)):
+		_colonize_button.disabled = true
+		_outpost_button.disabled = true
+		return
+	var planet: Planet = state.planets[int(planet_text)] as Planet
+	var colony_target: bool = planet.is_surface() and (planet.owner_id == 0 or (planet.owner_id == 1 and planet.settlement_type == "outpost"))
+	_colonize_button.visible = PlanetView._fleet_has_role(state, fleet, "colony")
+	_outpost_button.visible = PlanetView._fleet_has_role(state, fleet, "outpost")
+	_colonize_button.disabled = _cached_engine == null or not colony_target
+	_outpost_button.disabled = _cached_engine == null or planet.owner_id != 0
+
+
+func _on_colonize_planet_selected(_index: int) -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet != null:
+		_update_colonize_buttons(_cached_state, fleet)
+
+
+func _on_fleet_colonize(mode: String) -> void:
+	var fleet: Fleet = _selected_fleet()
+	if fleet == null or _cached_engine == null:
+		return
+	var planet_text: String = _selected_meta(_colonize_planet)
+	if not planet_text.is_valid_int():
+		return
+	_cached_engine.enqueue_command(Command.colonize_planet(_cached_state.tick, 0, fleet.id, int(planet_text), mode))
+	_after_logistics_order()

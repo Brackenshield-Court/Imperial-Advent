@@ -361,3 +361,29 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - Slice 13 becomes Basic UI, followed by review and playtesting. The balance and autonomous playthrough gate moves to Slice 14.
    - Upgradable shipyards and fleet auto-reinforcement are added to Slice 11, before save and load in Slice 12.
    - Supersedes: the roadmap entry that made Slice 13 the balance and playthrough gate.
+
+
+## Decisions of 2026-12-30 (Slice 10 expansion)
+
+1. **Outposts and colonies**
+   - `Planet.settlement_type` is `""`, `"outpost"`, or `"colony"`. Owned planets created by new-game setup are colonies.
+   - `ColonizePlanet` needs a fleet that is idle in the planet's system. When empire knowledge is initialized, the system must be surveyed.
+   - A colony needs a colony-role ship and a surface planet (`terran`, `rocky`, or `icy`), and may upgrade an owned outpost. An outpost needs an outpost-role ship and an unowned planet of any type. Mode `auto` prefers a colony.
+   - Starter supplies are 20 titanium and 10 fuel for an outpost, and 40 titanium, 15 tungsten and 20 fuel for a colony. Fleet cargo is delivered too. One free solar array is placed when the planet has none and an orbital slot is free.
+   - The matching ship is consumed, and a fleet left empty is removed from the world and from engine tracking. The planet joins the owned and active planet indexes immediately, so logistics and refuelling include it.
+   - Outposts allow orbital buildings and planetary extractors, and reject other planetary buildings until upgraded to a colony.
+
+2. **Terran worlds and the homeworld**
+   - `terran` is a generated planet type with `size + 3` planetary slots and `size + 1` orbital slots. Terran planets can hold the same deposits as rocky planets plus uranium ore and volatiles, and every building allowed on rocky planets is allowed on terran planets.
+   - `create_default_game()` starts on a terran colony of size at least 3 with two solar arrays and one titanium mine (12 energy produced, 1 used). It prefers an existing terran planet of size 3 or more, then the largest surface planet, chosen from generated geography.
+   - `create_sandbox()` keeps its legacy rocky or icy homeworld with one solar array. Its owned planets are marked as colonies.
+
+3. **Two-tier discovery**
+   - Explored systems show planet names and types. Size, slot counts, and deposits stay hidden until the system is surveyed, with the guidance "Unsurveyed — send a scout to survey size, slots, and deposits".
+   - Colonization controls appear only for surveyed planets.
+
+4. **Building pause, demolish, and recipe grace**
+   - A paused building produces and uses no energy, pays no upkeep, extracts nothing, and advances neither recipes nor ship construction, while keeping its recipe progress and reserved inputs.
+   - Demolishing removes a building and frees its slot immediately, with no refund.
+   - Switching a production building to a different recipe refunds the reserved inputs of the abandoned cycle when at most 2 ticks have passed since that cycle reserved them. `RecipeChanged` reports `refunded`.
+   - Supersedes: Slice 6 decision 4, where switching recipes always discarded reserved inputs without refund.

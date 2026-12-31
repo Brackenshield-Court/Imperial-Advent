@@ -142,7 +142,7 @@ func _test_debug_reveal_toggle(main: Control) -> void:
 			main.call("open_planet", planet_id)
 			var dep_text: String = str(planet_view.call("get_deposits_text"))
 			_check(
-				str(main.get("active_view")) == "planet" and dep_text.contains("Unrevealed"),
+				str(main.get("active_view")) == "planet" and dep_text.contains("Unsurveyed"),
 				"Non-home planet deposits should be hidden when Debug Reveal is false, got: %s" % dep_text
 			)
 			state.system_knowledge[neighbor_sys_id] = "known"

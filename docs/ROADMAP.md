@@ -121,7 +121,7 @@ Done when a new game shows only what the player knows, and survey results appear
 
 Done when a starved planet gets supplies from a surplus planet with no manual hauler orders.
 
-### Slice 10: Expansion
+### Slice 10: Expansion (done)
 
 - Outposts and colonies, ownership, and a new colony's own stockpile and buildings.
 - Colony ships carry starter supplies. Owned planets with fuel become refuelling points.
