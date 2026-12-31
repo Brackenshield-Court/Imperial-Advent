@@ -7,6 +7,10 @@ const REFUEL_PER_TICK: int = 20
 const REASON_MISSING_UPKEEP: String = "missing_upkeep"
 const REASON_INSUFFICIENT_ENERGY: String = "insufficient_energy"
 const REASON_MISSING_INPUTS: String = "missing_inputs"
+const RECIPE_SWITCH_GRACE_TICKS: int = 2
+const OUTPOST_INDUSTRY_REASON: String = "Outpost cannot support heavy planetary industry; upgrade to a colony"
+const STARTER_SUPPLIES_OUTPOST: Dictionary = {"titanium": 20, "fuel": 10}
+const STARTER_SUPPLIES_COLONY: Dictionary = {"titanium": 40, "tungsten": 15, "fuel": 20}
 
 var _building_defs: Dictionary = {}
 var _loaded: bool = false
@@ -114,15 +118,28 @@ func apply_set_building_recipe(state: WorldState, cmd: Command) -> SimEvent:
 		return _rejected(state, cmd, "Recipe %s cannot run in %s" % [recipe_id, target.building_id])
 
 	var previous: String = target.recipe_id
+	var refunded: bool = false
+	if target.inputs_reserved and previous != recipe_id and target.recipe_started_tick >= 0:
+		if state.tick - target.recipe_started_tick <= RECIPE_SWITCH_GRACE_TICKS:
+			var recipes_all: Dictionary = recipes
+			if recipes_all.has(previous):
+				var old_inputs: Dictionary = (recipes_all[previous] as Dictionary)["inputs"]
+				var old_keys: Array = old_inputs.keys()
+				old_keys.sort()
+				for key: Variant in old_keys:
+					planet.add_stockpile(str(key), int(old_inputs[key]))
+				refunded = true
 	target.recipe_id = recipe_id
 	target.production_progress = 0
 	target.inputs_reserved = false
+	target.recipe_started_tick = -1
 	if target.stalled_reason == REASON_MISSING_INPUTS:
 		target.stalled_reason = ""
 		target.active = true
 	var data: Dictionary = _event_data(planet, target)
 	data["recipe_id"] = recipe_id
 	data["previous_recipe_id"] = previous
+	data["refunded"] = refunded
 	return SimEvent.new(state.tick, SimEvent.TYPE_RECIPE_CHANGED, data)
 
 
@@ -158,8 +175,18 @@ static func _planet_error(state: WorldState, cmd: Command) -> String:
 	return "Planet %d is not owned by the player" % planet_id
 
 
+static func _outpost_blocks(planet: Planet, def: Dictionary) -> bool:
+	if planet.settlement_type != "outpost":
+		return false
+	if str(def["slot_type"]) == "orbital":
+		return false
+	return str(def["extracts_resource"]).is_empty()
+
+
 static func _placement_error(planet: Planet, def: Dictionary) -> String:
 	var building_id: String = def["id"]
+	if _outpost_blocks(planet, def):
+		return OUTPOST_INDUSTRY_REASON
 	var allowed: Array = def["allowed_planet_types"]
 	if not allowed.has(planet.planet_type):
 		return "%s cannot be placed on a %s planet" % [building_id, planet.planet_type]
@@ -201,6 +228,7 @@ func _step_production(state: WorldState, planet: Planet, building: BuildingInsta
 		for key: Variant in input_keys:
 			planet.consume_stockpile(str(key), int(inputs[key]))
 		building.inputs_reserved = true
+		building.recipe_started_tick = state.tick
 		building.production_progress = 0
 		if building.stalled_reason == REASON_MISSING_INPUTS:
 			building.active = true
@@ -216,6 +244,7 @@ func _step_production(state: WorldState, planet: Planet, building: BuildingInsta
 			planet.add_stockpile(str(key), int(outputs[key]))
 		building.production_progress = 0
 		building.inputs_reserved = false
+		building.recipe_started_tick = -1
 
 
 
@@ -240,6 +269,8 @@ func apply_place_building(state: WorldState, cmd: Command, active_planet_ids: Di
 		return _rejected(state, cmd, "Unknown building: %s" % building_id)
 
 	var def: Dictionary = defs[building_id]
+	if _outpost_blocks(planet, def):
+		return _rejected(state, cmd, OUTPOST_INDUSTRY_REASON)
 	var allowed: Array = def["allowed_planet_types"]
 	if not allowed.has(planet.planet_type):
 		return _rejected(state, cmd, "%s cannot be placed on a %s planet" % [building_id, planet.planet_type])
@@ -286,7 +317,7 @@ static func update_energy(planet: Planet, defs: Dictionary) -> void:
 	var produced: int = 0
 	var consumed: int = 0
 	for building: BuildingInstance in planet.buildings:
-		if building.stalled_reason == REASON_MISSING_UPKEEP:
+		if building.paused or building.stalled_reason == REASON_MISSING_UPKEEP:
 			continue
 		var def: Dictionary = defs.get(building.building_id, {})
 		produced += int(def.get("energy_output", 0))
@@ -333,6 +364,8 @@ func step(
 		# 2. Upkeep. Stalled buildings retry every tick.
 		var recovered_upkeep: Dictionary = {}
 		for building: BuildingInstance in planet.buildings:
+			if building.paused:
+				continue
 			var def: Dictionary = defs.get(building.building_id, {})
 			var upkeep: Dictionary = def.get("upkeep", {})
 			if upkeep.is_empty():
@@ -365,7 +398,7 @@ func step(
 
 		# 4. Extraction, production, and energy transitions.
 		for building: BuildingInstance in planet.buildings:
-			if building.stalled_reason == REASON_MISSING_UPKEEP:
+			if building.paused or building.stalled_reason == REASON_MISSING_UPKEEP:
 				continue
 			var def: Dictionary = defs.get(building.building_id, {})
 			var energy_use: int = int(def.get("energy_use", 0))
@@ -470,7 +503,7 @@ func _step_shipyard(
 		return
 	var available: bool = false
 	for building: BuildingInstance in planet.buildings:
-		if building.building_id == "shipyard" and building.active and building.stalled_reason.is_empty():
+		if building.building_id == "shipyard" and building.active and building.stalled_reason.is_empty() and not building.paused:
 			available = true
 			break
 	if not available:
@@ -633,6 +666,192 @@ static func _rejected(state: WorldState, cmd: Command, reason: String) -> SimEve
 static func _valid_planet_payload(cmd: Command) -> bool:
 	var value: Variant = cmd.payload.get("planet_id", null)
 	return value is int or value is float
+
+
+static func _find_building(planet: Planet, instance_id: int) -> BuildingInstance:
+	for building: BuildingInstance in planet.buildings:
+		if building.id == instance_id:
+			return building
+	return null
+
+
+static func _building_command_target(state: WorldState, cmd: Command) -> Array:
+	var planet: Planet = _owned_planet(state, cmd)
+	if planet == null:
+		return [null, null, _planet_error(state, cmd)]
+	var instance_var: Variant = cmd.payload.get("building_instance_id", null)
+	if not _valid_id(instance_var):
+		return [null, null, "Missing or invalid building instance id"]
+	var instance_id: int = int(instance_var)
+	var building: BuildingInstance = _find_building(planet, instance_id)
+	if building == null:
+		return [null, null, "Building %d not found on planet %d" % [instance_id, planet.id]]
+	return [planet, building, ""]
+
+
+func apply_set_building_paused(state: WorldState, cmd: Command) -> SimEvent:
+	var found: Array = _building_command_target(state, cmd)
+	if found[0] == null:
+		return _rejected(state, cmd, str(found[2]))
+	var paused_var: Variant = cmd.payload.get("paused", null)
+	if not (paused_var is bool):
+		return _rejected(state, cmd, "Missing or invalid paused flag")
+	var planet: Planet = found[0]
+	var building: BuildingInstance = found[1]
+	var paused: bool = paused_var
+	building.paused = paused
+	update_energy(planet, get_building_defs())
+	var data: Dictionary = _event_data(planet, building)
+	data["paused"] = paused
+	return SimEvent.new(state.tick, SimEvent.TYPE_BUILDING_PAUSED_CHANGED, data)
+
+
+func apply_demolish_building(
+	state: WorldState,
+	cmd: Command,
+	active_planet_ids: Dictionary
+) -> SimEvent:
+	var found: Array = _building_command_target(state, cmd)
+	if found[0] == null:
+		return _rejected(state, cmd, str(found[2]))
+	var planet: Planet = found[0]
+	var building: BuildingInstance = found[1]
+	var data: Dictionary = _event_data(planet, building)
+	planet.buildings.erase(building)
+	update_energy(planet, get_building_defs())
+	if planet.buildings.is_empty() and planet.construction_queue.is_empty() and planet.ship_queue.is_empty():
+		active_planet_ids.erase(planet.id)
+	return SimEvent.new(state.tick, SimEvent.TYPE_BUILDING_DEMOLISHED, data)
+
+
+static func _colonize_rejected(state: WorldState, cmd: Command, reason: String) -> SimEvent:
+	return SimEvent.new(state.tick, SimEvent.TYPE_ORDER_REJECTED, {
+		"reason": reason,
+		"command_type": cmd.command_type,
+		"fleet_id": int(cmd.payload["fleet_id"]) if _valid_id(cmd.payload.get("fleet_id", null)) else -1,
+		"planet_id": int(cmd.payload["planet_id"]) if _valid_id(cmd.payload.get("planet_id", null)) else -1,
+	})
+
+
+static func _fleet_role_ship(state: WorldState, fleet: Fleet, role: String) -> int:
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if not state.ship_designs.has(ship.design_id):
+			continue
+		if (state.ship_designs[ship.design_id] as ShipDesign).role == role:
+			return ship_id
+	return -1
+
+
+## Claims a surveyed planet as an outpost or colony, consuming one matching ship.
+func apply_colonize_planet(
+	state: WorldState,
+	cmd: Command,
+	active_planet_ids: Dictionary,
+	owned_planet_ids: Dictionary,
+	active_fleet_ids: Dictionary,
+	idle_fleet_ids: Dictionary,
+	auto_hauler_fleet_ids: Dictionary,
+	surveying_fleet_ids: Dictionary
+) -> SimEvent:
+	if not _valid_id(cmd.payload.get("fleet_id", null)):
+		return _colonize_rejected(state, cmd, "Missing or invalid fleet id")
+	var fleet_id: int = int(cmd.payload["fleet_id"])
+	if not state.fleets.has(fleet_id):
+		return _colonize_rejected(state, cmd, "Fleet not found: %d" % fleet_id)
+	var fleet: Fleet = state.fleets[fleet_id] as Fleet
+	if fleet.in_transit:
+		return _colonize_rejected(state, cmd, "Fleet is in transit")
+	if not _valid_id(cmd.payload.get("planet_id", null)):
+		return _colonize_rejected(state, cmd, "Missing or invalid planet id")
+	var planet_id: int = int(cmd.payload["planet_id"])
+	if not state.planets.has(planet_id):
+		return _colonize_rejected(state, cmd, "Planet not found: %d" % planet_id)
+	var planet: Planet = state.planets[planet_id] as Planet
+	if fleet.system_id != planet.system_id:
+		return _colonize_rejected(state, cmd, "Fleet %d is not in the planet's system" % fleet_id)
+	if not state.system_knowledge.is_empty():
+		if state.get_system_knowledge(planet.system_id) != ExplorationSystem.KNOWLEDGE_SURVEYED:
+			return _colonize_rejected(state, cmd, "Planet %d must be surveyed before colonization" % planet_id)
+	var mode_var: Variant = cmd.payload.get("mode", "auto")
+	if not (mode_var is String):
+		return _colonize_rejected(state, cmd, "Missing or invalid colonization mode")
+	var mode: String = mode_var
+	if not mode in ["auto", "outpost", "colony"]:
+		return _colonize_rejected(state, cmd, "Unknown colonization mode: %s" % mode)
+
+	var colony_ship: int = _fleet_role_ship(state, fleet, "colony")
+	var outpost_ship: int = _fleet_role_ship(state, fleet, "outpost")
+	var upgradeable: bool = planet.owner_id == 0 or (planet.owner_id == 1 and planet.settlement_type == "outpost")
+	var colony_ok: bool = colony_ship != -1 and planet.is_surface() and upgradeable
+	var outpost_ok: bool = outpost_ship != -1 and planet.owner_id == 0
+	var resolved: String = ""
+	if mode == "auto":
+		if colony_ok:
+			resolved = "colony"
+		elif outpost_ok:
+			resolved = "outpost"
+	elif mode == "colony" and colony_ok:
+		resolved = "colony"
+	elif mode == "outpost" and outpost_ok:
+		resolved = "outpost"
+	if resolved.is_empty():
+		if planet.owner_id == 1 and planet.settlement_type != "outpost":
+			return _colonize_rejected(state, cmd, "Planet %d is already an owned colony" % planet_id)
+		if planet.owner_id != 0 and planet.owner_id != 1:
+			return _colonize_rejected(state, cmd, "Planet %d is owned by another empire" % planet_id)
+		if mode == "colony" and not planet.is_surface():
+			return _colonize_rejected(state, cmd, "A colony requires a surface planet")
+		return _colonize_rejected(state, cmd, "Fleet %d has no ship that can settle planet %d as %s" % [fleet_id, planet_id, mode])
+
+	planet.owner_id = 1
+	planet.settlement_type = resolved
+	var supplies: Dictionary = STARTER_SUPPLIES_OUTPOST if resolved == "outpost" else STARTER_SUPPLIES_COLONY
+	var supply_keys: Array = supplies.keys()
+	supply_keys.sort()
+	for key: Variant in supply_keys:
+		planet.add_stockpile(str(key), int(supplies[key]))
+	var cargo_keys: Array = fleet.cargo.keys()
+	cargo_keys.sort()
+	for key: Variant in cargo_keys:
+		planet.add_stockpile(str(key), int(fleet.cargo[key]))
+	fleet.cargo.clear()
+
+	var defs: Dictionary = get_building_defs()
+	var has_solar: bool = false
+	for building: BuildingInstance in planet.buildings:
+		if building.building_id == "solar_array":
+			has_solar = true
+			break
+	if not has_solar and defs.has("solar_array") and planet.used_slots("orbital") < planet.orbital_slots:
+		create_building(state, planet, defs["solar_array"] as Dictionary)
+	update_energy(planet, defs)
+
+	var ship_id: int = colony_ship if resolved == "colony" else outpost_ship
+	fleet.ship_ids.erase(ship_id)
+	state.ships.erase(ship_id)
+	if fleet.ship_ids.is_empty():
+		state.fleets.erase(fleet_id)
+		active_fleet_ids.erase(fleet_id)
+		idle_fleet_ids.erase(fleet_id)
+		auto_hauler_fleet_ids.erase(fleet_id)
+		surveying_fleet_ids.erase(fleet_id)
+	owned_planet_ids[planet.id] = true
+	active_planet_ids[planet.id] = true
+
+	var sorted_supplies: Dictionary = {}
+	for key: Variant in supply_keys:
+		sorted_supplies[str(key)] = int(supplies[key])
+	return SimEvent.new(state.tick, SimEvent.TYPE_PLANET_COLONIZED, {
+		"planet_id": planet.id,
+		"system_id": planet.system_id,
+		"fleet_id": fleet_id,
+		"ship_id": ship_id,
+		"settlement_type": resolved,
+		"starter_supplies": sorted_supplies,
+	})
 
 
 func to_dict() -> Dictionary:

@@ -236,9 +236,9 @@ func _test_content() -> void:
 
 	var defs: Dictionary = ContentLoader.load_buildings()
 	var expected_buildings: Dictionary = {
-		"ore_refinery": ["Ore Refinery", "planetary", ["rocky", "icy"], 3, {"titanium": 30}, 12, "refine_titanium"],
-		"fuel_synthesizer": ["Fuel Synthesizer", "orbital", ["rocky", "icy", "gas_giant", "asteroid_belt"], 2, {"titanium": 25}, 12, "refine_fuel"],
-		"component_factory": ["Component Factory", "planetary", ["rocky", "icy"], 4, {"titanium": 40, "tungsten": 15}, 16, "fabricate_hull_parts"],
+		"ore_refinery": ["Ore Refinery", "planetary", ["rocky", "terran", "icy"], 3, {"titanium": 30}, 12, "refine_titanium"],
+		"fuel_synthesizer": ["Fuel Synthesizer", "orbital", ["rocky", "terran", "icy", "gas_giant", "asteroid_belt"], 2, {"titanium": 25}, 12, "refine_fuel"],
+		"component_factory": ["Component Factory", "planetary", ["rocky", "terran", "icy"], 4, {"titanium": 40, "tungsten": 15}, 16, "fabricate_hull_parts"],
 	}
 	for id: String in expected_buildings:
 		_check(defs.has(id), "Missing production building %s" % id)

@@ -128,20 +128,24 @@ func refresh(
 		if not state.planets.has(planet_id):
 			continue
 		var planet: Planet = state.planets[planet_id]
-		var dep_summary: String = ""
-		if deposits_visible:
-			dep_summary = "%d deposits" % planet.deposits.size()
-		else:
-			dep_summary = "deposits unrevealed"
 		var p_btn: Button = Button.new()
 		p_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		p_btn.text = "Orbit %d: %s — %s, size %d (%s)" % [
-			planet.orbit_index,
-			planet.name,
-			planet.planet_type,
-			planet.size,
-			dep_summary,
-		]
+		if deposits_visible:
+			p_btn.text = "Orbit %d: %s — %s, size %d (%d deposits)" % [
+				planet.orbit_index,
+				planet.name,
+				planet.planet_type,
+				planet.size,
+				planet.deposits.size(),
+			]
+		else:
+			p_btn.text = "Orbit %d: %s — %s (Unsurveyed — send a scout to survey size, slots, and deposits)" % [
+				planet.orbit_index,
+				planet.name,
+				planet.planet_type,
+			]
+		if planet.owner_id == 1:
+			p_btn.text += " [%s]" % ("Outpost" if planet.settlement_type == "outpost" else "Colony")
 		p_btn.pressed.connect(func() -> void: open_planet_requested.emit(planet_id))
 		_planets_box.add_child(p_btn)
 

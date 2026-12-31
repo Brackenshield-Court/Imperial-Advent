@@ -23,6 +23,7 @@ static func create_default_game(p_seed: int = 1, system_count: int = 30) -> Worl
 			state.ship_designs[previous.id] = previous
 	state.sync_ship_ids()
 	ExplorationSystem.initialize_starting_knowledge(state, state.home_system_id)
+	_upgrade_default_homeworld(state, p_seed, system_count)
 	return state
 
 
@@ -94,6 +95,7 @@ static func _setup_home_planet(state: WorldState) -> void:
 		home_planet.deposits["titanium_ore"] = 1
 
 	home_planet.owner_id = 1
+	home_planet.settlement_type = "colony"
 	home_planet.stockpile = {"fuel": 80, "titanium": 100, "tungsten": 80, "uranium": 10}
 
 	var defs: Dictionary = ContentLoader.load_buildings()
@@ -152,6 +154,88 @@ static func _select_home_planet(state: WorldState, home: StarSystem) -> Planet:
 	return state.planets[home.planet_ids[0]]
 
 
+## Default games start on a terran colony with two solar arrays (12 produced, 1 used).
+## The legacy sandbox home planet is restored first when a different planet is chosen,
+## using a fresh generation of the same seed (generation is deterministic).
+static func _upgrade_default_homeworld(state: WorldState, p_seed: int, system_count: int) -> void:
+	if not state.systems.has(state.home_system_id):
+		return
+	var home: StarSystem = state.systems[state.home_system_id]
+	if home.planet_ids.is_empty():
+		return
+	var legacy: Planet = null
+	for planet_id: int in home.planet_ids:
+		var candidate: Planet = state.planets[planet_id]
+		if candidate.owner_id == 1:
+			legacy = candidate
+			break
+	if legacy == null:
+		return
+
+	# Choose from generated geography so legacy promotions do not hide the original types.
+	var generated: WorldState = WorldState.new(p_seed)
+	GalaxyGenerator.generate(generated, system_count)
+	var chosen_id: int = -1
+	var chosen_size: int = -1
+	for planet_id: int in home.planet_ids:
+		if not generated.planets.has(planet_id):
+			continue
+		var original: Planet = generated.planets[planet_id]
+		if original.planet_type == "terran" and original.size >= 3 and original.size > chosen_size:
+			chosen_id = planet_id
+			chosen_size = original.size
+	if chosen_id == -1:
+		for planet_id: int in home.planet_ids:
+			if not generated.planets.has(planet_id):
+				continue
+			var original: Planet = generated.planets[planet_id]
+			if original.is_surface() and original.size > chosen_size:
+				chosen_id = planet_id
+				chosen_size = original.size
+	var chosen: Planet = legacy
+	if chosen_id != -1 and state.planets.has(chosen_id):
+		chosen = state.planets[chosen_id]
+
+	if chosen != legacy:
+		if generated.planets.has(legacy.id):
+			var original: Planet = generated.planets[legacy.id]
+			legacy.planet_type = original.planet_type
+			legacy.size = original.size
+			legacy.deposits = original.deposits.duplicate()
+			legacy.custom_planetary_slots = original.custom_planetary_slots
+			legacy.custom_orbital_slots = original.custom_orbital_slots
+			legacy.planetary_slots = original.planetary_slots
+			legacy.orbital_slots = original.orbital_slots
+		legacy.owner_id = 0
+		legacy.settlement_type = ""
+		legacy.stockpile = {}
+		legacy.buildings.clear()
+		legacy.energy_produced = 0
+		legacy.energy_consumed = 0
+		chosen.owner_id = 1
+
+	chosen.planet_type = "terran"
+	if chosen.size < 3:
+		chosen.size = 3
+		chosen.planet_type = "terran"
+	chosen.settlement_type = "colony"
+	if int(chosen.deposits.get("titanium_ore", 0)) < 1:
+		chosen.deposits["titanium_ore"] = 1
+	chosen.stockpile = {"fuel": 80, "titanium": 100, "tungsten": 80, "uranium": 10}
+
+	var defs: Dictionary = ContentLoader.load_buildings()
+	if defs.is_empty():
+		push_error("NewGameSetup: cannot create starter buildings without building definitions")
+		return
+	chosen.buildings.clear()
+	for building_id: String in ["solar_array", "solar_array", "titanium_mine"]:
+		if not defs.has(building_id):
+			push_error("NewGameSetup: missing starter building '%s'" % building_id)
+			continue
+		EconomySystem.create_building(state, chosen, defs[building_id] as Dictionary)
+	EconomySystem.update_energy(chosen, defs)
+
+
 static func create_hauling_prototype(p_seed: int = 1, system_count: int = 30) -> WorldState:
 	var state: WorldState = create_sandbox(p_seed, system_count)
 	if not state.systems.has(state.home_system_id):
@@ -203,6 +287,7 @@ static func create_hauling_prototype(p_seed: int = 1, system_count: int = 30) ->
 
 	refinery.name = "Refinery World"
 	refinery.owner_id = 1
+	refinery.settlement_type = "colony"
 	refinery.stockpile["titanium_ore"] = 0
 	refinery.stock_targets = {"titanium_ore": 60}
 	refinery.stock_priorities = {"titanium_ore": 2}

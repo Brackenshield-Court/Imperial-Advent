@@ -245,6 +245,29 @@ func _format_event(state: WorldState, ev: SimEvent) -> String:
 			SimEvent.TYPE_SYSTEM_SURVEYED:
 				detail = "%s surveyed by Fleet #%d; deposits revealed" % [sys_name, int(d.get("fleet_id", -1))]
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
+	if ev.event_type in [SimEvent.TYPE_PLANET_COLONIZED, SimEvent.TYPE_BUILDING_PAUSED_CHANGED, SimEvent.TYPE_BUILDING_DEMOLISHED]:
+		var planet_id: int = int(d.get("planet_id", -1))
+		var planet_name: String = _hauling_planet_name(state, planet_id)
+		var detail: String = ""
+		if ev.event_type == SimEvent.TYPE_PLANET_COLONIZED:
+			var tier: String = str(d.get("settlement_type", ""))
+			detail = "%s settled as %s by Fleet #%d (ship #%d)" % [
+				planet_name, "an outpost" if tier == "outpost" else "a colony",
+				int(d.get("fleet_id", -1)), int(d.get("ship_id", -1)),
+			]
+		else:
+			if _building_defs.is_empty():
+				_building_defs = ContentLoader.load_buildings()
+			var building_id: String = str(d.get("building_id", ""))
+			var building_name: String = str((_building_defs.get(building_id, {}) as Dictionary).get("name", building_id))
+			var instance_id: int = int(d.get("building_instance_id", -1))
+			if ev.event_type == SimEvent.TYPE_BUILDING_DEMOLISHED:
+				detail = "%s #%d demolished on %s" % [building_name, instance_id, planet_name]
+			else:
+				detail = "%s #%d %s on %s" % [
+					building_name, instance_id, "paused" if bool(d.get("paused", false)) else "resumed", planet_name
+				]
+		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, detail]
 	if ev.event_type == SimEvent.TYPE_ORDER_REJECTED:
 		var reason: String = str(d.get("reason", "Unknown reason"))
 		return "[Tick %d] %s: %s" % [ev.tick, ev.event_type, reason]

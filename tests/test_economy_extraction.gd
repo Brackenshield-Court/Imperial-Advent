@@ -98,14 +98,14 @@ func _test_content() -> void:
 
 	var defs: Dictionary = loader.call("load_buildings") as Dictionary
 	var expected: Dictionary = {
-		"titanium_mine": ["planetary", ["rocky"], "titanium_ore", 2, 0, 1, {}, {"titanium": 20}, 12],
+		"titanium_mine": ["planetary", ["rocky", "terran"], "titanium_ore", 2, 0, 1, {}, {"titanium": 20}, 12],
 		"orbital_titanium_rig": ["orbital", ["asteroid_belt"], "titanium_ore", 2, 0, 1, {}, {"titanium": 25}, 14],
-		"tungsten_mine": ["planetary", ["rocky"], "tungsten_ore", 2, 0, 2, {}, {"titanium": 25}, 14],
+		"tungsten_mine": ["planetary", ["rocky", "terran"], "tungsten_ore", 2, 0, 2, {}, {"titanium": 25}, 14],
 		"orbital_tungsten_rig": ["orbital", ["asteroid_belt"], "tungsten_ore", 2, 0, 2, {}, {"titanium": 30}, 16],
-		"uranium_mine": ["planetary", ["rocky", "icy"], "uranium_ore", 1, 0, 2, {}, {"titanium": 30, "tungsten": 10}, 16],
+		"uranium_mine": ["planetary", ["rocky", "terran", "icy"], "uranium_ore", 1, 0, 2, {}, {"titanium": 30, "tungsten": 10}, 16],
 		"volatiles_harvester": ["orbital", ["gas_giant", "icy"], "volatiles", 2, 0, 1, {}, {"titanium": 20}, 12],
-		"solar_array": ["orbital", ["rocky", "icy", "gas_giant", "asteroid_belt"], "", 0, 6, 0, {}, {"titanium": 15}, 10],
-		"fission_reactor": ["planetary", ["rocky", "icy"], "", 0, 20, 0, {"uranium": 1}, {"titanium": 30, "tungsten": 10}, 18],
+		"solar_array": ["orbital", ["rocky", "terran", "icy", "gas_giant", "asteroid_belt"], "", 0, 6, 0, {}, {"titanium": 15}, 10],
+		"fission_reactor": ["planetary", ["rocky", "terran", "icy"], "", 0, 20, 0, {"uranium": 1}, {"titanium": 30, "tungsten": 10}, 18],
 	}
 	_check(defs.size() >= 8, "Expected at least 8 buildings, got %d" % defs.size())
 	var fields: Array[String] = [
@@ -463,7 +463,7 @@ func _test_extraction() -> void:
 				same = same and added == 1 and int(s.deposits.get("titanium_ore", 0)) == 1
 		else:
 			same = same and g.planet_type == s.planet_type and g.size == s.size and g.deposits == s.deposits
-		var expected_slots: int = g.size + 2 if g.planet_type in ["rocky", "icy"] else 0
+		var expected_slots: int = g.size + 3 if g.planet_type == "terran" else (g.size + 2 if g.planet_type in ["rocky", "icy"] else 0)
 		_check(int(g.get("planetary_slots")) == expected_slots, "Generated planet has slots inconsistent with its final type")
 		_check(int(g.get("owner_id")) == 0 and _buildings(g).is_empty(), "Galaxy generation itself must not create an economy")
 	_check(same, "Starter economy must preserve generated geography outside the home planet and preserve RNG")
@@ -712,7 +712,7 @@ func _test_planet_view() -> void:
 	var view: Control = main.get("planet_view") as Control
 	var text: String = _labels(view)
 	var amount: int = _stock(home, "titanium_ore")
-	var extractor: RefCounted = _buildings(home)[1] as RefCounted
+	var extractor: RefCounted = _building(home, "titanium_mine") as RefCounted
 	var extractor_name: String = "Titanium Mine" if str(extractor.get("building_id")) == "titanium_mine" else "Orbital Titanium Rig"
 	var extractor_slot: String = str(extractor.get("slot_type"))
 	var rate: int = 2 * int(home.deposits["titanium_ore"])
@@ -725,7 +725,7 @@ func _test_planet_view() -> void:
 		]),
 		"PlanetView must show used and total slots"
 	)
-	_check(text.contains("Energy: 6 / 1") and not text.contains("[BROWNOUT]"), "PlanetView must show balanced energy")
+	_check(text.contains("Energy: 12 / 1") and not text.contains("[BROWNOUT]"), "PlanetView must show balanced energy")
 	_check(text.contains("Solar Array [orbital] — Active"), "PlanetView must show active solar array")
 	_check(
 		text.contains("%s [%s] — Active (+%d titanium_ore/tick)" % [extractor_name, extractor_slot, rate]),
@@ -741,7 +741,7 @@ func _test_planet_view() -> void:
 	var engine: SimulationEngine = main.get("engine") as SimulationEngine
 	# Overload the home planet by adding consumers through commands.
 	# Expand fixture capacity so the display check can create a brownout.
-	home.set("planetary_slots", 10)
+	home.set("planetary_slots", 20)
 	home.set("orbital_slots", 10)
 	_create_brownout(engine, home)
 	main.call("open_planet", home.id)
@@ -772,7 +772,7 @@ func _test_planet_view() -> void:
 	state.event_log = original_log
 
 	view.call("refresh", state, home.id, false)
-	_check(str(view.call("get_deposits_text")).contains("Unrevealed"), "Hidden deposits must remain hidden")
+	_check(str(view.call("get_deposits_text")).contains("Unsurveyed"), "Hidden deposits must remain hidden")
 
 	var empty_planet: Planet = _add_planet(state, 999999, "rocky", {}, 0, 1)
 	view.call("refresh", state, empty_planet.id, true)
@@ -787,9 +787,10 @@ func _test_planet_view() -> void:
 
 
 func _create_brownout(engine: SimulationEngine, home: Planet) -> void:
-	var building_id: String = "titanium_mine" if home.planet_type == "rocky" else "orbital_titanium_rig"
+	# The default terran homeworld starts with 11 free energy, so use enough consumers to brown it out.
+	var building_id: String = "titanium_mine" if home.planet_type in ["rocky", "terran"] else "orbital_titanium_rig"
 	if home.planet_type == "icy":
 		building_id = "fuel_synthesizer"
-	for _i: int in 6:
+	for _i: int in 14:
 		_queue(engine, home.id, building_id)
 	engine.step()

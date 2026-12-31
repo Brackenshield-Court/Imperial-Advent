@@ -8,10 +8,10 @@ const SEEDS: int = 100
 const MAX_LANES: int = 5
 const HOME_RICHNESS_MAX: int = 2
 const PLANET_TYPES: Dictionary = {
-	"titanium_ore": ["rocky", "asteroid_belt"],
-	"tungsten_ore": ["rocky", "asteroid_belt"],
-	"uranium_ore": ["rocky", "icy"],
-	"volatiles": ["gas_giant", "icy"],
+	"titanium_ore": ["rocky", "asteroid_belt", "terran"],
+	"tungsten_ore": ["rocky", "asteroid_belt", "terran"],
+	"uranium_ore": ["rocky", "icy", "terran"],
+	"volatiles": ["gas_giant", "icy", "terran"],
 }
 
 var failures: Array[String] = []
@@ -137,7 +137,7 @@ func _check_galaxy(s: int, world: Dictionary) -> void:
 		var size: int = int(planet.get("size", 0))
 		_check(size >= 1 and size <= 5, tag + "planet %s size %d" % [key, size])
 		var type: String = str(planet.get("planet_type", ""))
-		_check(type in ["rocky", "gas_giant", "icy", "asteroid_belt"], tag + "planet %s type '%s'" % [key, type])
+		_check(type in ["terran", "rocky", "gas_giant", "icy", "asteroid_belt"], tag + "planet %s type '%s'" % [key, type])
 		var deposits: Dictionary = planet.get("deposits", {})
 		for resource_id: String in deposits:
 			totals[resource_id] = int(totals.get(resource_id, 0)) + 1

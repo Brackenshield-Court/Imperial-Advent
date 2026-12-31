@@ -445,7 +445,7 @@ func _test_ui_fog(main: Control) -> void:
 		"Unexplored planet must not open before exploration"
 	)
 	planet_view.call("refresh", state, target_sys.planet_ids[0], bool(main.call("is_planet_deposits_visible", target)))
-	_check(str(planet_view.call("get_deposits_text")).contains("Unrevealed"), "Deposits must be hidden before survey")
+	_check(str(planet_view.call("get_deposits_text")).contains("Unsurveyed"), "Deposits must be hidden before survey")
 
 	var survey_button: Button = _find_button(fleet_panel, "Survey System")
 	_check(survey_button != null, "FleetPanel must have a Survey System button")
@@ -466,7 +466,7 @@ func _test_ui_fog(main: Control) -> void:
 	main.call("show_galaxy_view")
 	_check(_texts(galaxy).contains("[Explored]"), "GalaxyView must annotate explored systems")
 	main.call("open_planet", target_sys.planet_ids[0])
-	_check(str(planet_view.call("get_deposits_text")).contains("Unrevealed"), "Explored but unsurveyed deposits must stay hidden")
+	_check(str(planet_view.call("get_deposits_text")).contains("Unsurveyed"), "Explored but unsurveyed deposits must stay hidden")
 
 	survey_button = _find_button(fleet_panel, "Survey System")
 	if survey_button != null:
@@ -479,7 +479,7 @@ func _test_ui_fog(main: Control) -> void:
 	_check(_knowledge(state, target) == "surveyed", "UI survey must complete after 4 ticks")
 	main.call("open_planet", target_sys.planet_ids[0])
 	var deposits: String = str(planet_view.call("get_deposits_text"))
-	_check(not deposits.contains("Unrevealed"), "Deposits must be revealed after survey, got: %s" % deposits)
+	_check(not deposits.contains("Unsurveyed"), "Deposits must be revealed after survey, got: %s" % deposits)
 
 	var entries: Array[String] = log_panel.call("get_displayed_entries")
 	for event_type: String in ["SystemDiscovered", "SystemExplored", "SurveyStarted", "SystemSurveyed"]:

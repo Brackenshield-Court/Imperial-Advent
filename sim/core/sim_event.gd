@@ -26,6 +26,9 @@ const TYPE_SYSTEM_DISCOVERED: String = "SystemDiscovered"
 const TYPE_SYSTEM_EXPLORED: String = "SystemExplored"
 const TYPE_SURVEY_STARTED: String = "SurveyStarted"
 const TYPE_SYSTEM_SURVEYED: String = "SystemSurveyed"
+const TYPE_PLANET_COLONIZED: String = "PlanetColonized"
+const TYPE_BUILDING_PAUSED_CHANGED: String = "BuildingPausedChanged"
+const TYPE_BUILDING_DEMOLISHED: String = "BuildingDemolished"
 
 var tick: int = 0
 var event_type: String = ""

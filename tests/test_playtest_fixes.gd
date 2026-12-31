@@ -61,7 +61,7 @@ func _count_buildings(planet: Planet, building_id: String) -> int:
 
 
 func _surface(p: Planet) -> bool:
-	return p.planet_type == "rocky" or p.planet_type == "icy"
+	return p.planet_type == "terran" or p.planet_type == "rocky" or p.planet_type == "icy"
 
 
 func _test_homeworlds() -> void:
@@ -76,11 +76,11 @@ func _test_homeworlds() -> void:
 			continue
 		var ok: bool = (
 			_surface(home)
-			and home.size >= 2
+			and home.size >= 3
 			and home.planetary_slots >= 4
 			and home.orbital_slots >= 3
 			and int(home.deposits.get("titanium_ore", 0)) >= 1
-			and _count_buildings(home, "solar_array") == 1
+			and _count_buildings(home, "solar_array") == 2
 			and _count_buildings(home, "titanium_mine") == 1
 		)
 		_check(ok, tag + "home planet is not viable: %s" % str({
@@ -113,12 +113,13 @@ func _test_homeworlds() -> void:
 			if g.id != home.id and (g.planet_type != s.planet_type or g.size != s.size or g.deposits != s.deposits):
 				changed += 1
 		_check(changed == 0, tag + "only the home planet may differ from generated geography")
-		if has_preferred:
-			_check(_surface(original) and original.size >= 2, tag + "must prefer a rocky or icy planet of size >= 2")
-			_check(home.size == original.size, tag + "preferred home planet size must be preserved")
-		elif largest_surface >= 0:
-			_check(_surface(original) and original.size == largest_surface, tag + "must fall back to the largest rocky or icy planet")
-			_check(home.planet_type == "rocky", tag + "fallback home planet must be promoted to rocky")
+		# Slice 10: the default homeworld is promoted to a terran colony of size >= 3.
+		_check(home.planet_type == "terran" and home.size >= 3, tag + "default home planet must be a terran world of size >= 3")
+		if original.planet_type == "terran" and original.size >= 3:
+			_check(home.size == original.size, tag + "existing terran home planet size must be preserved")
+		elif has_preferred or largest_surface >= 0:
+			_check(_surface(original), tag + "home planet must be chosen from surface planets")
+			_check(home.size == maxi(original.size, 3), tag + "home planet size must be raised to at least 3")
 		else:
 			_check(home.id == sys.planet_ids[0], tag + "must fall back to the first planet")
 	print("Homeworld viability: %d/100 seeds (%d ms)" % [viable, Time.get_ticks_msec() - started])
@@ -186,7 +187,7 @@ func _test_seed_one_loop() -> void:
 	_check(home.get_stockpile("titanium") >= 150, "Seed 1 refinery must accumulate titanium")
 	if not _build(engine, home, "component_factory") or not _build(engine, home, "shipyard"):
 		return
-	_check(_count_buildings(home, "solar_array") == 2, "Seed 1 must have two solar arrays")
+	_check(_count_buildings(home, "solar_array") == 3, "Seed 1 must have three solar arrays after building one")
 
 	var classes: Dictionary = ContentLoader.load_ship_classes()
 	var scout: Dictionary = classes["TEST-scout"]
@@ -396,7 +397,7 @@ func _test_fog(main: Control) -> void:
 	main.call("open_planet", known_planet.id)
 	_check(str(main.get("active_view")) == "planet", "Explored planet must open under fog")
 	_check(
-		str(planet_view.call("get_deposits_text")) == "Unrevealed — survey this system to reveal deposits",
+		str(planet_view.call("get_deposits_text")) == "Unsurveyed — send a scout to survey size, slots, and deposits",
 		"Explored planet must show survey guidance, got: %s" % str(planet_view.call("get_deposits_text"))
 	)
 

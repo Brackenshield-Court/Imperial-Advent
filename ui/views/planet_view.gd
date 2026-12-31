@@ -43,6 +43,13 @@ var _logistics_message: Label
 var _logistics_resource_ids: Array[String] = []
 var _logistics_context: String = ""
 var _reserve_context: String = ""
+var _settlement_label: Label
+var _colonize_box: VBoxContainer
+var _colonize_button: Button
+var _outpost_button: Button
+var _colonize_label: Label
+var _building_controls: VBoxContainer
+var _building_rows: Dictionary = {}
 
 
 func _init() -> void:
@@ -78,6 +85,8 @@ func _init() -> void:
 	_building_defs = ContentLoader.load_buildings()
 
 	_overview_label = _add_text_label()
+	_settlement_label = _add_text_label()
+	_build_colonize_controls()
 
 	var stock_title: Label = Label.new()
 	stock_title.text = "Stockpile"
@@ -88,6 +97,9 @@ func _init() -> void:
 	buildings_title.text = "Buildings"
 	add_child(buildings_title)
 	_buildings_label = _add_text_label()
+	_building_controls = VBoxContainer.new()
+	_building_controls.name = "BuildingControls"
+	add_child(_building_controls)
 	_build_production_controls()
 	_build_logistics_controls()
 	_build_shipyard_controls()
@@ -111,6 +123,9 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 		_header_label.text = "No planet selected"
 		_deposits_label.text = ""
 		_overview_label.text = ""
+		_settlement_label.text = ""
+		_colonize_box.visible = false
+		_clear_building_rows()
 		_stockpile_label.text = ""
 		_buildings_label.text = ""
 		_logistics_box.visible = false
@@ -120,6 +135,8 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 		return
 
 	var planet: Planet = state.planets[planet_id]
+	_state = state
+	_planet_id = planet.id
 	_parent_system_id = planet.system_id
 	_back_button.disabled = not state.systems.has(_parent_system_id)
 	if state.systems.has(_parent_system_id):
@@ -128,12 +145,21 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 	else:
 		_back_button.text = "< System"
 
-	_header_label.text = "%s — Orbit %d | Type: %s | Size: %d" % [
-		planet.name,
-		planet.orbit_index,
-		planet.planet_type,
-		planet.size,
-	]
+	if deposits_visible:
+		_header_label.text = "%s — Orbit %d | Type: %s | Size: %d" % [
+			planet.name,
+			planet.orbit_index,
+			planet.planet_type,
+			planet.size,
+		]
+	else:
+		_header_label.text = "%s — Orbit %d | Type: %s | Size: unsurveyed" % [
+			planet.name,
+			planet.orbit_index,
+			planet.planet_type,
+		]
+	_refresh_settlement(state, planet, deposits_visible)
+	_refresh_building_controls(planet)
 
 	_refresh_economy(planet, deposits_visible)
 	_deposits_visible = deposits_visible
@@ -142,7 +168,7 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 	_refresh_shipyard_controls(state, planet)
 
 	if not deposits_visible:
-		_deposits_label.text = "Unrevealed — survey this system to reveal deposits"
+		_deposits_label.text = "Unsurveyed — send a scout to survey size, slots, and deposits"
 		return
 
 	if planet.deposits.is_empty():
@@ -165,16 +191,17 @@ func _refresh_economy(planet: Planet, deposits_visible: bool) -> void:
 	var energy_text: String = "Energy: %d / %d" % [planet.energy_produced, planet.energy_consumed]
 	if planet.energy_consumed > planet.energy_produced:
 		energy_text += " [BROWNOUT]"
-	var overview: Array[String] = [
-		"Owner: %s" % owner_text,
-		"Planetary: %d/%d | Orbital: %d/%d" % [
+	var overview: Array[String] = ["Owner: %s" % owner_text]
+	if deposits_visible:
+		overview.append("Planetary: %d/%d | Orbital: %d/%d" % [
 			planet.used_slots("planetary"),
 			planet.planetary_slots,
 			planet.used_slots("orbital"),
 			planet.orbital_slots,
-		],
-		energy_text,
-	]
+		])
+	else:
+		overview.append("Slots: unsurveyed")
+	overview.append(energy_text)
 	_overview_label.text = "\n".join(overview)
 
 	var stock_keys: Array = planet.stockpile.keys()
@@ -189,7 +216,9 @@ func _refresh_economy(planet: Planet, deposits_visible: bool) -> void:
 		var def: Dictionary = _building_defs.get(building.building_id, {})
 		var building_name: String = str(def.get("name", building.building_id))
 		var status: String = ""
-		if not building.active:
+		if building.paused:
+			status = "Paused"
+		elif not building.active:
 			status = "Stalled (%s)" % building.stalled_reason
 		else:
 			status = "Active"
@@ -203,6 +232,170 @@ func _refresh_economy(planet: Planet, deposits_visible: bool) -> void:
 			line += " | %s %d/%dt" % [building.recipe_id, building.production_progress, int(recipe["ticks"])]
 		building_lines.append(line)
 	_buildings_label.text = "None" if building_lines.is_empty() else "\n".join(building_lines)
+
+
+static func settlement_label(planet: Planet) -> String:
+	if planet.owner_id != 1:
+		return "Unclaimed" if planet.owner_id == 0 else "Owner %d" % planet.owner_id
+	if planet.settlement_type == "outpost":
+		return "Outpost"
+	return "Colony"
+
+
+static func _fleet_has_role(state: WorldState, fleet: Fleet, role: String) -> bool:
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if state.ship_designs.has(ship.design_id) and (state.ship_designs[ship.design_id] as ShipDesign).role == role:
+			return true
+	return false
+
+
+## Finds an idle player fleet in the planet's system with a ship of the given role.
+static func find_settlement_fleet(state: WorldState, planet: Planet, role: String) -> int:
+	var ids: Array = state.fleets.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var fleet: Fleet = state.fleets[key] as Fleet
+		if fleet.in_transit or fleet.system_id != planet.system_id:
+			continue
+		if _fleet_has_role(state, fleet, role):
+			return fleet.id
+	return -1
+
+
+static func is_surveyed(state: WorldState, planet: Planet) -> bool:
+	return state.system_knowledge.is_empty() or state.get_system_knowledge(planet.system_id) == ExplorationSystem.KNOWLEDGE_SURVEYED
+
+
+func _build_colonize_controls() -> void:
+	_colonize_box = VBoxContainer.new()
+	_colonize_box.name = "ColonizeControls"
+	add_child(_colonize_box)
+	var row: HBoxContainer = HBoxContainer.new()
+	_colonize_box.add_child(row)
+	_colonize_button = Button.new()
+	_colonize_button.name = "ColonizeButton"
+	_colonize_button.text = "Colonize"
+	_colonize_button.pressed.connect(_on_colonize_pressed.bind("colony"))
+	row.add_child(_colonize_button)
+	_outpost_button = Button.new()
+	_outpost_button.name = "EstablishOutpostButton"
+	_outpost_button.text = "Establish Outpost"
+	_outpost_button.pressed.connect(_on_colonize_pressed.bind("outpost"))
+	row.add_child(_outpost_button)
+	_colonize_label = Label.new()
+	_colonize_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonize_box.add_child(_colonize_label)
+	_colonize_box.visible = false
+
+
+func _refresh_settlement(state: WorldState, planet: Planet, details_visible: bool) -> void:
+	_settlement_label.text = "Settlement: %s" % settlement_label(planet)
+	var surveyed: bool = details_visible and is_surveyed(state, planet)
+	var colony_target: bool = planet.is_surface() and (planet.owner_id == 0 or (planet.owner_id == 1 and planet.settlement_type == "outpost"))
+	var outpost_target: bool = planet.owner_id == 0
+	if not surveyed or not (colony_target or outpost_target):
+		_colonize_box.visible = false
+		return
+	_colonize_box.visible = true
+	var colony_fleet: int = find_settlement_fleet(state, planet, "colony")
+	var outpost_fleet: int = find_settlement_fleet(state, planet, "outpost")
+	_colonize_button.visible = colony_target
+	_colonize_button.disabled = _engine == null or colony_fleet == -1
+	_colonize_button.set_meta("fleet_id", colony_fleet)
+	_outpost_button.visible = outpost_target
+	_outpost_button.disabled = _engine == null or outpost_fleet == -1
+	_outpost_button.set_meta("fleet_id", outpost_fleet)
+	var notes: Array[String] = []
+	if colony_target and colony_fleet == -1:
+		notes.append("Colonize needs an idle fleet with a colony ship in this system")
+	if outpost_target and outpost_fleet == -1:
+		notes.append("Establish Outpost needs an idle fleet with an outpost ship in this system")
+	_colonize_label.text = "\n".join(notes)
+
+
+func _on_colonize_pressed(mode: String) -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var button: Button = _colonize_button if mode == "colony" else _outpost_button
+	var fleet_id: int = int(button.get_meta("fleet_id", -1))
+	if fleet_id == -1 or button.disabled:
+		return
+	_engine.enqueue_command(Command.colonize_planet(_state.tick, 0, fleet_id, _planet_id, mode))
+	_after_order()
+
+
+func _clear_building_rows() -> void:
+	for key: Variant in _building_rows.keys():
+		var row: HBoxContainer = _building_rows[key] as HBoxContainer
+		_building_controls.remove_child(row)
+		row.queue_free()
+	_building_rows.clear()
+
+
+func _refresh_building_controls(planet: Planet) -> void:
+	if planet.owner_id != 1:
+		_clear_building_rows()
+		_building_controls.visible = false
+		return
+	_building_controls.visible = true
+	var wanted: Dictionary = {}
+	for building: BuildingInstance in planet.buildings:
+		wanted[building.id] = true
+		if not _building_rows.has(building.id):
+			var new_row: HBoxContainer = HBoxContainer.new()
+			var caption: Label = Label.new()
+			caption.name = "Caption"
+			new_row.add_child(caption)
+			var pause: Button = Button.new()
+			pause.name = "PauseBuilding_%d" % building.id
+			pause.pressed.connect(_on_pause_pressed.bind(building.id))
+			new_row.add_child(pause)
+			var demolish: Button = Button.new()
+			demolish.name = "DemolishBuilding_%d" % building.id
+			demolish.text = "Demolish"
+			demolish.pressed.connect(_on_demolish_pressed.bind(building.id))
+			new_row.add_child(demolish)
+			_building_controls.add_child(new_row)
+			_building_rows[building.id] = new_row
+		var row: HBoxContainer = _building_rows[building.id] as HBoxContainer
+		var def: Dictionary = _building_defs.get(building.building_id, {})
+		(row.get_child(0) as Label).text = "%s #%d" % [str(def.get("name", building.building_id)), building.id]
+		var pause_button: Button = row.get_child(1) as Button
+		pause_button.text = "Resume" if building.paused else "Pause"
+		pause_button.disabled = _engine == null
+		(row.get_child(2) as Button).disabled = _engine == null
+	for key: Variant in _building_rows.keys():
+		if not wanted.has(key):
+			var old_row: HBoxContainer = _building_rows[key] as HBoxContainer
+			_building_controls.remove_child(old_row)
+			old_row.queue_free()
+			_building_rows.erase(key)
+
+
+func _on_pause_pressed(instance_id: int) -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	if planet.owner_id != 1:
+		return
+	for building: BuildingInstance in planet.buildings:
+		if building.id == instance_id:
+			_engine.enqueue_command(Command.set_building_paused(_state.tick, 0, planet.id, instance_id, not building.paused))
+			_after_order()
+			return
+
+
+func _on_demolish_pressed(instance_id: int) -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	if planet.owner_id != 1:
+		return
+	_engine.enqueue_command(Command.demolish_building(_state.tick, 0, planet.id, instance_id))
+	_after_order()
 
 
 func bind_engine(engine: SimulationEngine) -> void:
@@ -256,7 +449,7 @@ func _build_production_controls() -> void:
 
 
 func _clear_production_controls() -> void:
-	_planet_id = -1
+	# Keep _planet_id: unowned planets still use it for colonization orders.
 	_shipyard_box.visible = false
 	_shipyard_queue_label.text = ""
 	_ship_selector.clear()

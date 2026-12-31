@@ -14,6 +14,8 @@ var size: int = 1
 var deposits: Dictionary = {}
 
 var owner_id: int = 0
+## Settlement tier: "" (unclaimed or legacy fixture), "outpost", or "colony".
+var settlement_type: String = ""
 var planetary_slots: int = 0
 var orbital_slots: int = 0
 var stockpile: Dictionary = {}
@@ -60,9 +62,16 @@ func _init(
 
 func _sync_default_slots() -> void:
 	if not custom_planetary_slots:
-		planetary_slots = size + 2 if planet_type == "rocky" or planet_type == "icy" else 0
+		if planet_type == "terran":
+			planetary_slots = size + 3
+		else:
+			planetary_slots = size + 2 if planet_type == "rocky" or planet_type == "icy" else 0
 	if not custom_orbital_slots:
 		orbital_slots = size + 1
+
+
+func is_surface() -> bool:
+	return planet_type == "terran" or planet_type == "rocky" or planet_type == "icy"
 
 
 func used_slots(slot_type: String) -> int:
@@ -165,6 +174,7 @@ func to_dict() -> Dictionary:
 		"size": size,
 		"deposits": sorted_deposits,
 		"owner_id": owner_id,
+		"settlement_type": settlement_type,
 		"planetary_slots": planetary_slots,
 		"orbital_slots": orbital_slots,
 		"stockpile": sorted_stockpile,
