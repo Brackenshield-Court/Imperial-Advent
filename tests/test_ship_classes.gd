@@ -81,28 +81,28 @@ func _check_prerequisites() -> bool:
 func _expected() -> Dictionary:
 	return {
 		"TEST-scout": {
-			"id": "TEST-scout", "name": "TEST-scout", "role": "scout",
+			"id": "TEST-scout", "name": "TEST-scout", "role": "scout", "hull_scale": 1,
 			"max_hull": 60.0, "speed": 1.5, "cargo_capacity": 0,
 			"fuel_capacity": 40, "fuel_burn_per_jump": 5,
 			"build_cost": {"hull_parts": 1, "titanium": 20, "tungsten": 8},
 			"build_ticks": 10, "unlocked_by": "",
 		},
 		"TEST-hauler": {
-			"id": "TEST-hauler", "name": "TEST-hauler", "role": "hauler",
+			"id": "TEST-hauler", "name": "TEST-hauler", "role": "hauler", "hull_scale": 1,
 			"max_hull": 100.0, "speed": 1.0, "cargo_capacity": 50,
 			"fuel_capacity": 48, "fuel_burn_per_jump": 8,
 			"build_cost": {"hull_parts": 2, "titanium": 30, "tungsten": 10},
 			"build_ticks": 14, "unlocked_by": "",
 		},
 		"TEST-outpost": {
-			"id": "TEST-outpost", "name": "TEST-outpost", "role": "outpost",
+			"id": "TEST-outpost", "name": "TEST-outpost", "role": "outpost", "hull_scale": 2,
 			"max_hull": 120.0, "speed": 0.9, "cargo_capacity": 20,
 			"fuel_capacity": 40, "fuel_burn_per_jump": 10,
 			"build_cost": {"hull_parts": 3, "titanium": 40, "tungsten": 15},
 			"build_ticks": 18, "unlocked_by": "",
 		},
 		"TEST-colony": {
-			"id": "TEST-colony", "name": "TEST-colony", "role": "colony",
+			"id": "TEST-colony", "name": "TEST-colony", "role": "colony", "hull_scale": 2,
 			"max_hull": 180.0, "speed": 0.8, "cargo_capacity": 40,
 			"fuel_capacity": 45, "fuel_burn_per_jump": 15,
 			"build_cost": {"hull_parts": 5, "titanium": 60, "tungsten": 25},
@@ -146,7 +146,7 @@ func _test_content() -> void:
 	_check(str(loader.get_script_constant_map().get("SHIP_CLASSES_PATH", "")) == "res://content/ship_classes.json", "Default ship classes path must point to content/ship_classes.json")
 	var classes: Dictionary = _load_classes()
 	var expected: Dictionary = _expected()
-	_check(classes.size() == 4, "Expected four ship classes, got %d" % classes.size())
+	_check(classes.size() == 5, "Expected five ship classes, got %d" % classes.size())
 	for id: String in expected:
 		_check(classes.has(id), "Missing ship class %s" % id)
 		if not classes.has(id):
@@ -325,7 +325,7 @@ func _test_setup() -> void:
 	var rng_before: int = state.rng.state
 	var mapping: Dictionary = _setup_call("register_test_ship_classes", [state]) as Dictionary
 	var expected: Dictionary = _expected()
-	_check(mapping.size() == 4 and state.ship_designs.size() == 5, "Registration must add four classes alongside existing designs")
+	_check(mapping.size() == 5 and state.ship_designs.size() == 6, "Registration must add five classes alongside existing designs")
 	_check(state.ship_designs.get(7) == existing and existing.name == "Existing", "Registration must not overwrite existing designs")
 	var seen: Dictionary = {7: true}
 	for id: String in expected:
@@ -340,7 +340,7 @@ func _test_setup() -> void:
 			var design: ShipDesign = state.ship_designs[design_id]
 			_check(design.id == design_id and str(design.get("class_id")) == id, "Mapping must identify the registered class")
 	var repeated: Dictionary = _setup_call("register_test_ship_classes", [state]) as Dictionary
-	_check(repeated == mapping and state.ship_designs.size() == 5, "Repeated registration must reuse existing class designs")
+	_check(repeated == mapping and state.ship_designs.size() == 6, "Repeated registration must reuse existing class designs")
 	_check(state.rng.state == rng_before, "Registration must not consume randomness")
 
 	var a: WorldState = _setup_call("create_default_game") as WorldState
@@ -352,7 +352,7 @@ func _test_setup() -> void:
 	_check(a.tick == 0 and a.command_queue.is_empty() and a.event_log.is_empty(), "Default classes must exist at tick 0 before play")
 	_check(a.systems.size() == 30, "Default game must generate 30 systems")
 	var registered: Dictionary = _classes_in(a)
-	_check(registered.size() == 4, "Default game must register all four classes")
+	_check(registered.size() == 5, "Default game must register all five classes")
 	for id: String in expected:
 		_check(registered.has(id), "Default game missing %s" % id)
 		if registered.has(id):

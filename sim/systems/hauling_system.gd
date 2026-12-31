@@ -11,6 +11,7 @@ const SKIP_SURPLUS: String = "Skipped: no surplus offers"
 const SKIP_ROUTE: String = "Skipped: no reachable route"
 const SKIP_REFUELING: String = "Skipped: waiting to refuel"
 const SKIP_FUEL: String = "Skipped: insufficient fuel for route"
+const STUCK_THRESHOLD_TICKS: int = 12
 
 
 static func is_hauling_command(command_type: String) -> bool:
@@ -51,12 +52,16 @@ func step(
 		if not fleet.auto_haul:
 			continue
 		if fleet.in_transit:
+			_mark_busy(fleet)
 			_skip(state, fleet, SKIP_TRANSIT, events)
 			continue
 		if pending.has(fleet.id):
+			_mark_busy(fleet)
 			continue
+		var queue_before: int = state.command_queue.size()
 		if not fleet.haul_job.is_empty():
 			_continue_job(state, fleet, route_finder, reservations, events)
+			_update_idle(state, fleet, state.command_queue.size() > queue_before, events)
 			continue
 		if not planets_loaded:
 			var ids: Array = owned_planet_ids.keys()
@@ -69,7 +74,33 @@ func step(
 						planets.append(planet)
 			planets_loaded = true
 		_match_job(state, fleet, route_finder, planets, reservations, events)
+		_update_idle(state, fleet, state.command_queue.size() > queue_before, events)
 	return events
+
+
+static func _mark_busy(fleet: Fleet) -> void:
+	fleet.idle_ticks = 0
+	fleet.stuck_reason = ""
+
+
+static func _update_idle(state: WorldState, fleet: Fleet, acted: bool, events: Array[SimEvent]) -> void:
+	if acted or fleet.in_transit:
+		_mark_busy(fleet)
+		return
+	fleet.idle_ticks += 1
+	if fleet.idle_ticks < STUCK_THRESHOLD_TICKS:
+		return
+	if fleet.last_haul_decision.is_empty() or fleet.last_haul_decision == SKIP_DEMAND:
+		return
+	if fleet.stuck_reason == fleet.last_haul_decision:
+		return
+	fleet.stuck_reason = fleet.last_haul_decision
+	events.append(SimEvent.new(state.tick, SimEvent.TYPE_HAULER_STUCK, {
+		"fleet_id": fleet.id,
+		"system_id": fleet.system_id,
+		"idle_ticks": fleet.idle_ticks,
+		"reason": fleet.stuck_reason,
+	}))
 
 
 func _continue_job(
@@ -197,6 +228,8 @@ func _match_job(
 				continue
 			var leg2: int = _hops(state, source.system_id, dest.system_id, route_finder)
 			if leg2 < 0:
+				continue
+			if _beyond_jump_limit(dest, resource_id, leg2):
 				continue
 			var amount: int = mini(free, mini(int(offer["surplus"]), int(request["deficit"])))
 			if amount <= 0:
@@ -356,6 +389,12 @@ func _apply_stock_target(state: WorldState, cmd: Command) -> SimEvent:
 	var priority: int = int(cmd.payload.get("priority", 1))
 	if priority < 0:
 		return _reject(state, cmd, "Stock priority cannot be negative")
+	var max_jumps_value: Variant = cmd.payload.get("max_jumps", 0)
+	if not _is_int(max_jumps_value):
+		return _reject(state, cmd, "Invalid max jump limit")
+	var max_jumps: int = int(max_jumps_value)
+	if max_jumps < 0:
+		return _reject(state, cmd, "Max jump limit cannot be negative")
 	var keep_value: Variant = cmd.payload.get("keep", -1)
 	if not _is_int(keep_value):
 		return _reject(state, cmd, "Invalid keep level")
@@ -367,12 +406,14 @@ func _apply_stock_target(state: WorldState, cmd: Command) -> SimEvent:
 	planet.stock_targets[resource_id] = target
 	planet.stock_keep[resource_id] = keep
 	planet.stock_priorities[resource_id] = priority
+	planet.stock_max_jumps[resource_id] = max_jumps
 	return SimEvent.new(state.tick, SimEvent.TYPE_STOCK_TARGET_SET, {
 		"planet_id": planet.id,
 		"resource_id": resource_id,
 		"target": target,
 		"keep": keep,
 		"priority": priority,
+		"max_jumps": max_jumps,
 	})
 
 
@@ -469,6 +510,11 @@ func _apply_assign(
 		return _reject(state, cmd, "Insufficient unreserved surplus at %s" % source.name)
 	if amount > deficit:
 		return _reject(state, cmd, "Haul amount exceeds unmet demand at %s" % dest.name)
+	var limit_hops: int = _hops(state, source.system_id, dest.system_id, route_finder)
+	if limit_hops >= 0 and _beyond_jump_limit(dest, resource_id, limit_hops):
+		return _reject(state, cmd, "Supply route of %d hops exceeds the %d-hop limit at %s" % [
+			limit_hops, int(dest.stock_max_jumps.get(resource_id, 0)), dest.name,
+		])
 	if (
 		not _reachable(state, fleet.system_id, source.system_id, route_finder)
 		or not _reachable(state, source.system_id, dest.system_id, route_finder)
@@ -655,6 +701,169 @@ static func _offer_before(a: Dictionary, b: Dictionary) -> bool:
 
 static func _reachable(state: WorldState, origin: int, destination: int, route_finder: Callable) -> bool:
 	return _hops(state, origin, destination, route_finder) >= 0
+
+
+static func _beyond_jump_limit(dest: Planet, resource_id: String, leg2_hops: int) -> bool:
+	var limit: int = int(dest.stock_max_jumps.get(resource_id, 0))
+	return limit > 0 and leg2_hops > limit
+
+
+## Read-only logistics overview: shortages with a starvation reason, active
+## assignments, and auto-hauler health. Never mutates state.
+func build_status_board(
+	state: WorldState,
+	route_finder: Callable,
+	owned_planet_ids: Dictionary,
+	auto_hauler_fleet_ids: Dictionary
+) -> Dictionary:
+	var shortages: Array[Dictionary] = []
+	var assignments: Array[Dictionary] = []
+	var haulers: Array[Dictionary] = []
+	var board: Dictionary = {"shortages": shortages, "assignments": assignments, "haulers": haulers}
+	if state == null:
+		return board
+
+	var planets: Array[Planet] = []
+	var owned_ids: Array = owned_planet_ids.keys()
+	owned_ids.sort()
+	for key: Variant in owned_ids:
+		if state.planets.has(int(key)) and (state.planets[int(key)] as Planet).owner_id == 1:
+			planets.append(state.planets[int(key)] as Planet)
+
+	var reservations: Dictionary = _reservations(state, auto_hauler_fleet_ids, -1)
+	var offers: Dictionary = {}
+	for planet: Planet in planets:
+		var resources: Array = planet.stock_targets.keys()
+		for keep_key: Variant in planet.stock_keep:
+			if not planet.stock_targets.has(keep_key):
+				resources.append(keep_key)
+		resources.sort()
+		for raw: Variant in resources:
+			var resource_id: String = str(raw)
+			var surplus: int = planet.get_stockpile(resource_id) - planet.get_commerce_floor(resource_id)
+			surplus -= _reserved(reservations, "in_transit_out", planet.id, resource_id)
+			if surplus > 0:
+				if not offers.has(resource_id):
+					var fresh: Array[Planet] = []
+					offers[resource_id] = fresh
+				var list: Array[Planet] = offers[resource_id]
+				list.append(planet)
+
+	var hauler_fleets: Array[Fleet] = []
+	var hauler_ids: Array = auto_hauler_fleet_ids.keys()
+	hauler_ids.sort()
+	for key: Variant in hauler_ids:
+		if state.fleets.has(int(key)) and (state.fleets[int(key)] as Fleet).auto_haul:
+			hauler_fleets.append(state.fleets[int(key)] as Fleet)
+
+	for dest: Planet in planets:
+		var targets: Array = dest.stock_targets.keys()
+		targets.sort()
+		for raw: Variant in targets:
+			var resource_id: String = str(raw)
+			var stock: int = dest.get_stockpile(resource_id)
+			var target: int = int(dest.stock_targets[resource_id])
+			if stock >= target:
+				continue
+			var inbound: int = _reserved(reservations, "in_transit_in", dest.id, resource_id)
+			var unmet: int = target - stock - inbound
+			var max_jumps: int = int(dest.stock_max_jumps.get(resource_id, 0))
+			var reason: String = _starvation_reason(
+				state, route_finder, dest, resource_id, unmet, max_jumps, offers, hauler_fleets
+			)
+			shortages.append({
+				"planet_id": dest.id,
+				"planet_name": dest.name,
+				"system_id": dest.system_id,
+				"resource_id": resource_id,
+				"stock": stock,
+				"target": target,
+				"priority": int(dest.stock_priorities.get(resource_id, 1)),
+				"max_jumps": max_jumps,
+				"in_transit_in": inbound,
+				"unmet_deficit": unmet,
+				"starvation_reason": reason,
+			})
+
+	var fleet_ids: Array = state.fleets.keys()
+	fleet_ids.sort()
+	for key: Variant in fleet_ids:
+		var fleet: Fleet = state.fleets[key] as Fleet
+		if fleet.haul_job.is_empty():
+			continue
+		assignments.append({
+			"fleet_id": fleet.id,
+			"fleet_name": fleet.name,
+			"resource_id": str(fleet.haul_job.get("resource_id", "")),
+			"amount": int(fleet.haul_job.get("amount", 0)),
+			"source_planet_id": int(fleet.haul_job.get("source_planet_id", -1)),
+			"dest_planet_id": int(fleet.haul_job.get("dest_planet_id", -1)),
+			"phase": str(fleet.haul_job.get("phase", "")),
+		})
+
+	for fleet: Fleet in hauler_fleets:
+		var status: String = "idle"
+		if not fleet.stuck_reason.is_empty():
+			status = "stuck"
+		elif fleet.in_transit or not fleet.haul_job.is_empty():
+			status = "active"
+		haulers.append({
+			"fleet_id": fleet.id,
+			"fleet_name": fleet.name,
+			"system_id": fleet.system_id,
+			"status": status,
+			"idle_ticks": fleet.idle_ticks,
+			"last_decision": fleet.last_haul_decision,
+			"stuck_reason": fleet.stuck_reason,
+		})
+	return board
+
+
+static func _starvation_reason(
+	state: WorldState,
+	route_finder: Callable,
+	dest: Planet,
+	resource_id: String,
+	unmet: int,
+	max_jumps: int,
+	offers: Dictionary,
+	hauler_fleets: Array[Fleet]
+) -> String:
+	if unmet <= 0:
+		return "Covered by in-transit haulers"
+	var sources: Array[Planet] = []
+	if offers.has(resource_id):
+		for source: Planet in offers[resource_id]:
+			if source.id != dest.id:
+				sources.append(source)
+	if sources.is_empty():
+		return "No surplus offered anywhere"
+	var within_limit: Array[Planet] = []
+	for source: Planet in sources:
+		var leg2: int = _hops(state, source.system_id, dest.system_id, route_finder)
+		if max_jumps > 0 and leg2 > max_jumps:
+			continue
+		within_limit.append(source)
+	if within_limit.is_empty():
+		return "Surplus exceeds max jump limit (%d hops)" % max_jumps
+	var reachable: Array[Planet] = []
+	for source: Planet in within_limit:
+		if _hops(state, source.system_id, dest.system_id, route_finder) >= 0:
+			reachable.append(source)
+	if reachable.is_empty():
+		return "No reachable route from surplus planets"
+	if hauler_fleets.is_empty():
+		return "No auto-haulers available"
+	for fleet: Fleet in hauler_fleets:
+		var full_range: int = MovementSystem.fleet_max_jumps_when_full(state, fleet)
+		for source: Planet in reachable:
+			var leg2: int = _hops(state, source.system_id, dest.system_id, route_finder)
+			var leg1: int = _hops(state, fleet.system_id, source.system_id, route_finder)
+			if leg1 < 0:
+				continue
+			if full_range == -1 or (leg1 <= full_range and leg2 <= full_range):
+				return "Waiting for auto-haulers (busy or refuelling)"
+	return "Auto-haulers lack fuel range"
 
 
 static func _hops(state: WorldState, origin: int, destination: int, route_finder: Callable) -> int:

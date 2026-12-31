@@ -217,6 +217,7 @@ func _distance_world(max_jumps: int) -> Dictionary:
 	var e: SimulationEngine = SimulationEngine.new(state)
 	_target(e, dest.id, "titanium", 20, 20, max_jumps)
 	_fleet(state, 1, 1)
+	e.set_state(state)
 	return {"state": state, "engine": e, "source": source, "dest": dest}
 
 
@@ -270,6 +271,7 @@ func _test_stuck_detection() -> void:
 	dest.stock_targets = {"titanium": 10}
 	var hauler: Fleet = _fleet(state, 1, 1)
 	var e: SimulationEngine = SimulationEngine.new(state)
+	e.set_state(state)
 	_run(e, 11)
 	_check(_events(state.event_log, "HaulerStuck").is_empty(), "No HaulerStuck before 12 blocked ticks")
 	_run(e, 1)
@@ -295,6 +297,7 @@ func _test_stuck_detection() -> void:
 	_planet(s2, 1, 1, {"fuel": 50})
 	var idle: Fleet = _fleet(s2, 1, 1)
 	var e2: SimulationEngine = SimulationEngine.new(s2)
+	e2.set_state(s2)
 	_run(e2, 30)
 	_check(_events(s2.event_log, "HaulerStuck").is_empty() and idle.stuck_reason == "", "Haulers with no unmet demand are not flagged stuck")
 	_check(idle.idle_ticks >= 12, "Idle haulers still count idle ticks")
@@ -320,6 +323,7 @@ func _test_status_board_ladder() -> void:
 	var dest: Planet = w["dest"]
 	dest.stock_targets = {"titanium": 10}
 	_fleet(state, 1, 3)
+	e.set_state(state)
 	e.step()
 	_check(_reason(e, 1, "titanium") == "No surplus offered anywhere", "Ladder: no surplus, got '%s'" % _reason(e, 1, "titanium"))
 
@@ -328,10 +332,12 @@ func _test_status_board_ladder() -> void:
 	source.stock_targets = {"titanium": 0}
 	source.stock_keep = {"titanium": 0}
 	dest.stock_max_jumps = {"titanium": 1}
+	e.refresh_planet_tracking(source.id)
 	_check(_reason(e, 1, "titanium") == "Surplus exceeds max jump limit (1 hops)", "Ladder: jump limit, got '%s'" % _reason(e, 1, "titanium"))
 
 	# 4. Surplus on a disconnected system.
 	dest.stock_max_jumps = {}
+	e.refresh_planet_tracking(source.id)
 	source.system_id = 7
 	(state.systems[1] as StarSystem).planet_ids.erase(2)
 	(state.systems[7] as StarSystem).planet_ids.append(2)
@@ -429,6 +435,7 @@ func _test_shipyard_upgrades() -> void:
 	_run(e, 2)
 	_check(yard.slipways == 4, "Slipways reach 4")
 	_cmd(e, "upgrade_shipyard", [home.id, yard.id, "slipway"])
+	_cmd(e, "upgrade_shipyard", [home.id, yard.id, "hull_scale"])
 	_cmd(e, "upgrade_shipyard", [home.id, yard.id, "hull_scale"])
 	_cmd(e, "upgrade_shipyard", [home.id, yard.id, "warp"])
 	_run(e, 3)
@@ -565,6 +572,9 @@ func _test_reinforcement_fuel_fallback() -> void:
 	var parent: Fleet = w["parent"]
 	parent.system_id = 6
 	home.stockpile["fuel"] = 0
+	var scout_design: ShipDesign = state.ship_designs[_design_for(state, "TEST-scout")] as ShipDesign
+	var scout_capacity: int = scout_design.fuel_capacity
+	scout_design.fuel_capacity = 0
 	var replacement_id: int = -1
 	for _i: int in 60:
 		e.step()
@@ -574,6 +584,7 @@ func _test_reinforcement_fuel_fallback() -> void:
 				replacement_id = f.id
 		if replacement_id >= 0:
 			break
+	scout_design.fuel_capacity = scout_capacity
 	_check(replacement_id >= 0, "Replacement fleet spawns with reinforce_target_fleet_id")
 	if replacement_id < 0:
 		return
@@ -656,12 +667,28 @@ func _test_scale() -> void:
 			home = state.planets[key]
 			break
 	var owned: Array[Planet] = [home]
+	var candidates: Array[Planet] = []
+	var hops_by_id: Dictionary = {}
 	for key: Variant in ids:
 		var p: Planet = state.planets[key]
-		if p.owner_id == 0 and owned.size() < 20:
-			p.owner_id = 1
-			p.settlement_type = "colony"
-			owned.append(p)
+		if p.owner_id != 0 or p.system_id == home.system_id:
+			continue
+		var hops: int = Pathfinder.find_route(state, home.system_id, p.system_id).size()
+		if hops <= 0 or hops > 5:
+			continue
+		hops_by_id[p.id] = hops
+		candidates.append(p)
+	candidates.sort_custom(func(a: Planet, b: Planet) -> bool:
+		if int(hops_by_id[a.id]) != int(hops_by_id[b.id]):
+			return int(hops_by_id[a.id]) < int(hops_by_id[b.id])
+		return a.id < b.id
+	)
+	for p: Planet in candidates:
+		if owned.size() >= 20:
+			break
+		p.owner_id = 1
+		p.settlement_type = "colony"
+		owned.append(p)
 	_check(owned.size() == 20, "Scale fixture owns 20 planets")
 	for i: int in owned.size():
 		var p: Planet = owned[i]

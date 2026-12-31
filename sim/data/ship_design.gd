@@ -14,6 +14,8 @@ var fuel_burn_per_jump: int = 0
 var build_cost: Dictionary = {}
 var build_ticks: int = 0
 var unlocked_by: String = ""
+## Hull scale tier: 1 Small, 2 Medium, 3 Large, 4 Capital.
+var hull_scale: int = 1
 
 
 func _init(
@@ -52,6 +54,7 @@ static func from_class_def(p_id: int, def: Dictionary) -> ShipDesign:
 		design.build_cost[str(key)] = int(costs[key])
 	design.build_ticks = int(def["build_ticks"])
 	design.unlocked_by = str(def["unlocked_by"])
+	design.hull_scale = int(def.get("hull_scale", 1))
 	return design
 
 
@@ -79,4 +82,5 @@ func to_dict() -> Dictionary:
 		"build_cost": sorted_cost,
 		"build_ticks": build_ticks,
 		"unlocked_by": unlocked_by,
+		"hull_scale": hull_scale,
 	}

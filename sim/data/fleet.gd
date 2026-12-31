@@ -20,6 +20,15 @@ var last_haul_decision: String = ""
 
 var survey_ticks_remaining: int = 0
 
+var idle_ticks: int = 0
+var stuck_reason: String = ""
+
+## class_id -> desired ship count.
+var target_composition: Dictionary = {}
+var auto_reinforce: bool = false
+## Parent fleet this fleet was built to reinforce, or -1.
+var reinforce_target_fleet_id: int = -1
+
 
 func _init(
 	p_id: int = 0,
@@ -79,6 +88,12 @@ func to_dict() -> Dictionary:
 		var value: Variant = haul_job[key]
 		sorted_job[str(key)] = value.duplicate(true) if value is Dictionary or value is Array else value
 
+	var sorted_template: Dictionary = {}
+	var template_keys: Array = target_composition.keys()
+	template_keys.sort()
+	for key: Variant in template_keys:
+		sorted_template[str(key)] = int(target_composition[key])
+
 	return {
 		"id": id,
 		"name": name,
@@ -95,4 +110,9 @@ func to_dict() -> Dictionary:
 		"haul_job": sorted_job,
 		"last_haul_decision": last_haul_decision,
 		"survey_ticks_remaining": survey_ticks_remaining,
+		"idle_ticks": idle_ticks,
+		"stuck_reason": stuck_reason,
+		"target_composition": sorted_template,
+		"auto_reinforce": auto_reinforce,
+		"reinforce_target_fleet_id": reinforce_target_fleet_id,
 	}

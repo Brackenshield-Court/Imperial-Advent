@@ -194,7 +194,7 @@ func _test_serialization() -> void:
 	var item_script: Script = load(ITEM_PATH) as Script
 	_check(item_script.get_instance_base_type() == &"RefCounted", "ShipConstructionItem must extend RefCounted")
 	var item: Object = item_script.new(7, "TEST-colony", 24)
-	var expected_item: Dictionary = {"id": 7, "ship_class_id": "TEST-colony", "ticks_remaining": 24, "total_ticks": 24}
+	var expected_item: Dictionary = {"id": 7, "ship_class_id": "TEST-colony", "ticks_remaining": 24, "total_ticks": 24, "reinforce_fleet_id": -1}
 	_check(item.call("to_dict") == expected_item, "ShipConstructionItem serialization mismatch")
 
 	var state: WorldState = _world()
@@ -210,7 +210,7 @@ func _test_serialization() -> void:
 	var serialized: Array = planet_dict.get("ship_queue", [])
 	_check(serialized.size() == 2, "Planet must serialize both queued ships")
 	if serialized.size() == 2:
-		_check(serialized[0] == {"id": 1, "ship_class_id": "TEST-scout", "ticks_remaining": 10, "total_ticks": 10}, "First queued ship serialization mismatch: %s" % str(serialized[0]))
+		_check(serialized[0] == {"id": 1, "ship_class_id": "TEST-scout", "ticks_remaining": 10, "total_ticks": 10, "reinforce_fleet_id": -1}, "First queued ship serialization mismatch: %s" % str(serialized[0]))
 		_check(int((serialized[1] as Dictionary)["id"]) == 2, "Ship construction ids must increase")
 		(serialized[0] as Dictionary)["id"] = 999
 		_check(int(_queue(home)[0].get("id")) == 1, "Serializing a queue must copy its items")
@@ -389,7 +389,7 @@ func _test_brownout_and_fifo() -> void:
 		return
 	var first: Object = _queue(home)[0]
 	var second: Object = _queue(home)[1]
-	_check(int(first.get("ticks_remaining")) == 7 and int(second.get("ticks_remaining")) == 14, "Only the front ship advances, even with multiple shipyards")
+	_check(int(first.get("ticks_remaining")) == 7 and int(second.get("ticks_remaining")) == 11, "Two shipyards advance two queued ships in parallel")
 
 	home.buildings.erase(reactor)
 	var outage: Array[SimEvent] = _ticks(engine, 4)
@@ -424,9 +424,9 @@ func _test_brownout_and_fifo() -> void:
 
 	var events: Array[SimEvent] = _ticks(engine, 5)
 	_check(state.ships.size() == 1 and (state.ships[1] as Ship).name == "TEST-scout #1", "Front ship must finish first")
-	_check(_events(events, "ShipCompleted").size() == 1 and int(second.get("ticks_remaining")) == 14, "Next ship waits until the following tick")
+	_check(_events(events, "ShipCompleted").size() == 1 and int(second.get("ticks_remaining")) == 10, "Second ship keeps advancing on the second shipyard")
 	engine.step()
-	_check(int(second.get("ticks_remaining")) == 13, "Next ship starts on the following tick")
+	_check(int(second.get("ticks_remaining")) == 9, "Second ship continues on the following tick")
 
 
 func _test_id_collisions() -> void:
@@ -701,7 +701,7 @@ func _test_ui() -> void:
 		var offered: Dictionary = {}
 		for index: int in selector.item_count:
 			offered[str(selector.get_item_metadata(index))] = index
-		_check(offered.size() == 4, "Queue Ship selector must list four classes")
+		_check(offered.size() == 5, "Queue Ship selector must list five classes")
 		var definitions: Dictionary = ContentLoader.load_ship_classes()
 		for class_id: String in CLASSES:
 			_check(offered.has(class_id), "Selector missing %s" % class_id)
