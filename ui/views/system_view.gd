@@ -5,6 +5,7 @@ extends VBoxContainer
 signal open_system_requested(system_id: int)
 signal open_planet_requested(planet_id: int)
 signal back_to_galaxy_requested()
+signal fleet_selected(fleet_id: int)
 
 var _header_label: Label
 var _lanes_box: VBoxContainer
@@ -184,6 +185,7 @@ func refresh(
 			var chip: Button = Button.new()
 			chip.text = fleet.name
 			chip.name = "FleetChip_%d" % fleet.id
+			chip.pressed.connect(func() -> void: fleet_selected.emit(fleet.id))
 			_fleet_chips.add_child(chip)
 
 

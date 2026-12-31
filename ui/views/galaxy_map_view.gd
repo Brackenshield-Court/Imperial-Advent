@@ -2,6 +2,12 @@ class_name GalaxyMapView
 extends Control
 ## Graphical galaxy map drawn with _draw(). Visibility is supplied by the main UI,
 ## so the map shows exactly the systems the text galaxy list shows.
+##
+## The map is split into two child layers. The static layer holds systems, lanes,
+## knowledge rings, and ownership badges, all in world coordinates, and is rebuilt
+## only when knowledge, ownership, visibility, or the galaxy itself changes. The
+## dynamic layer holds fleets, the selected route, selection, and hover. Pan and
+## zoom are applied with draw_set_transform, so they never rebuild either list.
 
 signal system_selected(system_id: int)
 signal open_system_requested(system_id: int)
@@ -37,19 +43,55 @@ var _selected_fleet_id: int = -1
 var _reveal_all: bool = true
 var _hover_id: int = -1
 var _dragging: bool = false
-var _draw_list: Dictionary = {}
-var _pos_cache: Dictionary = {}
-var _pos_cache_key: String = ""
-var _lane_ends: Array[PackedInt32Array] = []
-var _lane_cache_state: WorldState = null
-var _lane_cache_count: int = -1
-var _system_ids: Array[int] = []
-var _system_cache_state: WorldState = null
-var _owned_cache: Dictionary = {}
-var _owned_cache_key: String = ""
-var _owned_cache_state: WorldState = null
 var _tooltip: Label
 var _preview: Label
+
+var _static_layer: MapLayer
+var _dynamic_layer: MapLayer
+
+# Static cache. Positions are world coordinates.
+var _static_systems: Array[Dictionary] = []
+var _static_lanes: Array[Dictionary] = []
+var _static_state: WorldState = null
+var _static_reveal: bool = true
+var _static_system_count: int = -1
+var _static_lane_count: int = -1
+var _static_visible_sig: int = 0
+var _static_knowledge_sig: int = 0
+var _static_owned_sig: int = 0
+var _static_builds: int = 0
+
+var _world: Dictionary = {}
+var _world_state: WorldState = null
+var _world_count: int = -1
+var _system_ids: Array[int] = []
+var _lane_ends: Array[PackedInt32Array] = []
+
+var _fit_cache: Dictionary = {}
+var _fit_state: WorldState = null
+var _fit_size: Vector2 = Vector2.ZERO
+var _fit_count: int = -1
+
+var _dynamic: Dictionary = {}
+
+
+class MapLayer extends Control:
+	var owner_map: GalaxyMapView
+	var static_layer: bool = true
+
+	func _init(p_owner: GalaxyMapView, p_static: bool) -> void:
+		owner_map = p_owner
+		static_layer = p_static
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name = "GalaxyMapStaticLayer" if p_static else "GalaxyMapDynamicLayer"
+
+	func _draw() -> void:
+		if owner_map == null:
+			return
+		if static_layer:
+			owner_map._draw_static(self)
+		else:
+			owner_map._draw_dynamic(self)
 
 
 func _init() -> void:
@@ -59,6 +101,13 @@ func _init() -> void:
 	custom_minimum_size = Vector2(320, 240)
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
+
+	_static_layer = MapLayer.new(self, true)
+	_static_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_static_layer)
+	_dynamic_layer = MapLayer.new(self, false)
+	_dynamic_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_dynamic_layer)
 
 	_tooltip = Label.new()
 	_tooltip.name = "MapTooltip"
@@ -74,7 +123,31 @@ func _init() -> void:
 	add_child(_preview)
 
 
+func _ready() -> void:
+	resized.connect(_on_resized)
+
+
+func _on_resized() -> void:
+	_queue_layers()
+
+
+func _queue_layers() -> void:
+	queue_redraw()
+	if _static_layer != null:
+		_static_layer.queue_redraw()
+	if _dynamic_layer != null:
+		_dynamic_layer.queue_redraw()
+
+
 func refresh(state: WorldState, visible_system_ids: Array[int], selected_system_id: int, selected_fleet_id: int, reveal_all: bool) -> void:
+	_set_inputs(state, visible_system_ids, selected_system_id, selected_fleet_id, reveal_all)
+	if _hover_id != -1 and not _visible.has(_hover_id):
+		_hover_id = -1
+		_tooltip.visible = false
+	_queue_layers()
+
+
+func _set_inputs(state: WorldState, visible_system_ids: Array[int], selected_system_id: int, selected_fleet_id: int, reveal_all: bool) -> void:
 	_state = state
 	_visible.clear()
 	for id: int in visible_system_ids:
@@ -82,16 +155,18 @@ func refresh(state: WorldState, visible_system_ids: Array[int], selected_system_
 	_selected_system_id = selected_system_id
 	_selected_fleet_id = selected_fleet_id
 	_reveal_all = reveal_all
-	if _hover_id != -1 and not _visible.has(_hover_id):
-		_hover_id = -1
-		_tooltip.visible = false
-	queue_redraw()
 
 
 func set_zoom(value: float) -> void:
 	zoom = clampf(value, MIN_ZOOM, MAX_ZOOM)
 	_centered_on_home = false
-	queue_redraw()
+	_queue_layers()
+
+
+func pan_by(delta: Vector2) -> void:
+	pan += delta
+	_centered_on_home = false
+	_queue_layers()
 
 
 func center_on_home() -> void:
@@ -102,21 +177,28 @@ func center_on_home() -> void:
 		var home: Vector2 = (_state.systems[_state.home_system_id] as StarSystem).position
 		pan = size * 0.5 - _project(home, fit)
 	_centered_on_home = true
-	queue_redraw()
+	_queue_layers()
 
 
 func is_centered_on_home() -> bool:
 	return _centered_on_home
 
 
+func static_build_count() -> int:
+	return _static_builds
+
+
 func _fit() -> Dictionary:
+	if _state == null:
+		return {"scale": 1.0, "center": Vector2.ZERO, "view": Vector2(320, 200)}
+	if _fit_state == _state and _fit_size == size and _fit_count == _state.systems.size():
+		return _fit_cache
 	var min_p: Vector2 = Vector2(INF, INF)
 	var max_p: Vector2 = Vector2(-INF, -INF)
-	if _state != null:
-		for key: Variant in _state.systems.keys():
-			var p: Vector2 = (_state.systems[key] as StarSystem).position
-			min_p = min_p.min(p)
-			max_p = max_p.max(p)
+	for key: Variant in _state.systems.keys():
+		var p: Vector2 = (_state.systems[key] as StarSystem).position
+		min_p = min_p.min(p)
+		max_p = max_p.max(p)
 	if min_p.x == INF:
 		min_p = Vector2.ZERO
 		max_p = Vector2.ONE
@@ -126,7 +208,11 @@ func _fit() -> Dictionary:
 		area = Vector2(640, 400)
 	var scale: float = minf(area.x / maxf(span.x, 0.001), area.y / maxf(span.y, 0.001))
 	var center: Vector2 = (min_p + max_p) * 0.5
-	return {"scale": scale, "center": center, "view": size * 0.5 if size.x > 0.0 else Vector2(320, 200)}
+	_fit_cache = {"scale": scale, "center": center, "view": size * 0.5 if size.x > 0.0 else Vector2(320, 200)}
+	_fit_state = _state
+	_fit_size = size
+	_fit_count = _state.systems.size()
+	return _fit_cache
 
 
 func _project(p: Vector2, fit: Dictionary) -> Vector2:
@@ -134,105 +220,101 @@ func _project(p: Vector2, fit: Dictionary) -> Vector2:
 	return (fit["view"] as Vector2) + (p - (fit["center"] as Vector2)) * scale + pan
 
 
-func _knowledge(system_id: int) -> String:
-	if _state == null:
-		return "unknown"
-	return _state.get_system_knowledge(system_id)
+func _unproject(screen: Vector2) -> Vector2:
+	var fit: Dictionary = _fit()
+	var scale: float = float(fit["scale"]) * zoom
+	if scale == 0.0:
+		return Vector2.ZERO
+	return (screen - (fit["view"] as Vector2) - pan) / scale + (fit["center"] as Vector2)
 
 
-## Builds the list of primitives to draw. Only visible systems are included, and
-## only systems inside the viewport rect (plus a margin) are kept.
-func _ensure_system_ids() -> void:
-	if _system_cache_state == _state and _system_ids.size() == _state.systems.size():
+## World-space transform matching _project.
+func _apply_transform(canvas: CanvasItem) -> void:
+	var fit: Dictionary = _fit()
+	var scale: float = float(fit["scale"]) * zoom
+	var origin: Vector2 = (fit["view"] as Vector2) + pan - (fit["center"] as Vector2) * scale
+	canvas.draw_set_transform(origin, 0.0, Vector2(scale, scale))
+
+
+func _ensure_world() -> void:
+	if _world_state == _state and _world_count == _state.systems.size() and _lane_ends.size() == _state.lanes.size():
 		return
+	_world.clear()
 	_system_ids.clear()
 	for raw: Variant in _state.systems.keys():
-		_system_ids.append(int(raw))
+		var id: int = int(raw)
+		_system_ids.append(id)
+		_world[id] = (_state.systems[raw] as StarSystem).position
 	_system_ids.sort()
-	_system_cache_state = _state
-
-
-func _owned_badges() -> Dictionary:
-	var key: String = "%d|%d|%d" % [_state.tick, _state.planets.size(), _state.seed]
-	if key == _owned_cache_key and _owned_cache_state == _state:
-		return _owned_cache
-	var out: Dictionary = {}
-	for raw: Variant in _state.systems.keys():
-		var sys: StarSystem = _state.systems[raw] as StarSystem
-		var owned: String = ""
-		for planet_id: int in sys.planet_ids:
-			if _state.planets.has(planet_id):
-				var planet: Planet = _state.planets[planet_id] as Planet
-				if planet.owner_id == 1:
-					if planet.settlement_type == "outpost" and owned == "":
-						owned = "outpost"
-					elif planet.settlement_type != "outpost":
-						owned = "colony"
-		if owned != "":
-			out[int(raw)] = owned
-	_owned_cache = out
-	_owned_cache_key = key
-	_owned_cache_state = _state
-	return out
-
-
-func _positions(fit: Dictionary) -> Dictionary:
-	var key: String = "%d|%.4f|%.2f|%.2f|%.1f|%.1f|%d" % [_state.systems.size(), zoom, pan.x, pan.y, size.x, size.y, _state.seed]
-	if key == _pos_cache_key and _pos_cache.size() == _state.systems.size():
-		return _pos_cache
-	var out: Dictionary = {}
-	for raw: Variant in _state.systems.keys():
-		var sys: StarSystem = _state.systems[raw] as StarSystem
-		out[int(raw)] = _project(sys.position, fit)
-	_pos_cache = out
-	_pos_cache_key = key
-	return out
-
-
-func _ensure_lanes() -> void:
-	if _lane_cache_state == _state and _lane_cache_count == _state.lanes.size():
-		return
 	_lane_ends.clear()
 	var lane_ids: Array = _state.lanes.keys()
 	lane_ids.sort()
 	for raw: Variant in lane_ids:
 		var lane: Lane = _state.lanes[raw] as Lane
 		_lane_ends.append(PackedInt32Array([lane.id, lane.system_a_id, lane.system_b_id]))
-	_lane_cache_state = _state
-	_lane_cache_count = _state.lanes.size()
+	_world_state = _state
+	_world_count = _state.systems.size()
 
 
-func build_draw_list(state: WorldState, visible_system_ids: Array[int], selected_system_id: int, selected_fleet_id: int, reveal_all: bool) -> Dictionary:
-	_state = state
-	_visible.clear()
-	for id: int in visible_system_ids:
-		_visible[id] = true
-	_selected_system_id = selected_system_id
-	_selected_fleet_id = selected_fleet_id
-	_reveal_all = reveal_all
-	return _build()
+## Cheap signatures. Neither depends on the tick, pan, or zoom.
+func _visible_signature() -> int:
+	var sig: int = _visible.size()
+	for raw: Variant in _visible.keys():
+		sig = (sig * 31 + int(raw)) & 0x7fffffff
+	return sig
 
 
-func _build() -> Dictionary:
-	var systems: Array[Dictionary] = []
-	var lanes: Array[Dictionary] = []
-	var fleets: Array[Dictionary] = []
-	var route: PackedVector2Array = PackedVector2Array()
+func _knowledge_signature() -> int:
+	var sig: int = 17
+	for id: int in _system_ids:
+		sig = (sig * 31 + _state.get_system_knowledge(id).hash()) & 0x7fffffff
+	return sig
+
+
+func _owned_signature() -> int:
+	var sig: int = 23
+	for raw: Variant in _state.planets.keys():
+		var planet: Planet = _state.planets[raw] as Planet
+		if planet.owner_id == 1:
+			sig = (sig * 31 + planet.id * 7 + planet.system_id * 3 + planet.settlement_type.hash()) & 0x7fffffff
+	return sig
+
+
+func _ensure_static() -> void:
 	if _state == null:
-		return {"systems": systems, "lanes": lanes, "fleets": fleets, "route": route}
-	var fit: Dictionary = _fit()
-	var rect: Rect2 = Rect2(Vector2.ZERO, size if size.x > 0.0 else Vector2(640, 400)).grow(MARGIN)
-	var positions: Dictionary = _positions(fit)
+		_static_systems = []
+		_static_lanes = []
+		return
+	_ensure_world()
+	var visible_sig: int = _visible_signature()
+	var knowledge_sig: int = _knowledge_signature()
+	var owned_sig: int = _owned_signature()
+	if (
+		_static_state == _state
+		and _static_reveal == _reveal_all
+		and _static_system_count == _state.systems.size()
+		and _static_lane_count == _state.lanes.size()
+		and _static_visible_sig == visible_sig
+		and _static_knowledge_sig == knowledge_sig
+		and _static_owned_sig == owned_sig
+	):
+		return
 
-	_ensure_system_ids()
-	var ids: Array[int] = _system_ids
-	for raw: Variant in ids:
-		var id: int = int(raw)
-		if not _visible.has(id) or not _state.systems.has(id):
+	var owned: Dictionary = {}
+	for raw: Variant in _state.planets.keys():
+		var planet: Planet = _state.planets[raw] as Planet
+		if planet.owner_id != 1:
 			continue
-		var sys: StarSystem = _state.systems[id] as StarSystem
-		var screen: Vector2 = positions[id]
-		if not rect.has_point(screen):
+		var current: String = str(owned.get(planet.system_id, ""))
+		if planet.settlement_type == "outpost":
+			if current == "":
+				owned[planet.system_id] = "outpost"
+		else:
+			owned[planet.system_id] = "colony"
+
+	var systems: Array[Dictionary] = []
+	for id: int in _system_ids:
+		if not _visible.has(id):
 			continue
 		var knowledge: String = _state.get_system_knowledge(id)
 		var style: String = "surveyed"
@@ -241,31 +323,43 @@ func _build() -> Dictionary:
 				style = "known"
 			elif knowledge == ExplorationSystem.KNOWLEDGE_EXPLORED:
 				style = "explored"
-		var owned: String = str(_owned_badges().get(id, ""))
 		systems.append({
 			"id": id,
-			"pos": screen,
+			"pos": _world[id],
 			"style": style,
 			"home": id == _state.home_system_id,
-			"owned": owned,
-			"selected": id == _selected_system_id,
+			"owned": str(owned.get(id, "")),
 			"show_details": _reveal_all or knowledge == ExplorationSystem.KNOWLEDGE_SURVEYED,
 		})
 
-	_ensure_lanes()
+	var lanes: Array[Dictionary] = []
 	for ends: PackedInt32Array in _lane_ends:
-		var lane_id: int = ends[0]
-		var lane: Lane = _state.lanes[lane_id] as Lane
-		if not _visible.has(lane.system_a_id) or not _visible.has(lane.system_b_id):
+		if not _visible.has(ends[1]) or not _visible.has(ends[2]):
 			continue
-		if not positions.has(lane.system_a_id) or not positions.has(lane.system_b_id):
+		if not _world.has(ends[1]) or not _world.has(ends[2]):
 			continue
-		var a: Vector2 = positions[lane.system_a_id]
-		var b: Vector2 = positions[lane.system_b_id]
-		if not rect.has_point(a) and not rect.has_point(b):
-			continue
-		lanes.append({"id": lane_id, "a": lane.system_a_id, "b": lane.system_b_id, "from": a, "to": b})
+		lanes.append({"id": ends[0], "a": ends[1], "b": ends[2], "from": _world[ends[1]], "to": _world[ends[2]]})
 
+	_static_systems = systems
+	_static_lanes = lanes
+	_static_state = _state
+	_static_reveal = _reveal_all
+	_static_system_count = _state.systems.size()
+	_static_lane_count = _state.lanes.size()
+	_static_visible_sig = visible_sig
+	_static_knowledge_sig = knowledge_sig
+	_static_owned_sig = owned_sig
+	_static_builds += 1
+	if _static_layer != null:
+		_static_layer.queue_redraw()
+
+
+func _build_dynamic() -> Dictionary:
+	var fleets: Array[Dictionary] = []
+	var route: PackedVector2Array = PackedVector2Array()
+	if _state == null:
+		return {"fleets": fleets, "route": route}
+	_ensure_world()
 	var fleet_ids: Array = _state.fleets.keys()
 	fleet_ids.sort()
 	for raw: Variant in fleet_ids:
@@ -275,24 +369,23 @@ func _build() -> Dictionary:
 		var pos: Vector2 = Vector2.ZERO
 		var anchor: int = fleet.system_id
 		if fleet.in_transit:
-			if not _state.systems.has(fleet.system_id) or not _state.systems.has(fleet.destination_system_id):
+			if not _world.has(fleet.system_id) or not _world.has(fleet.destination_system_id):
 				continue
 			var from_visible: bool = _visible.has(fleet.system_id)
 			var to_visible: bool = _visible.has(fleet.destination_system_id)
 			if not from_visible and not to_visible:
 				continue
 			# The departure tick is not stored, so in-transit fleets sit at the lane midpoint.
-			pos = (_project((_state.systems[fleet.system_id] as StarSystem).position, fit) + _project((_state.systems[fleet.destination_system_id] as StarSystem).position, fit)) * 0.5
+			pos = ((_world[fleet.system_id] as Vector2) + (_world[fleet.destination_system_id] as Vector2)) * 0.5
 			anchor = fleet.system_id if from_visible else fleet.destination_system_id
 		else:
-			if not _visible.has(fleet.system_id) or not positions.has(fleet.system_id):
+			if not _visible.has(fleet.system_id) or not _world.has(fleet.system_id):
 				continue
-			pos = positions[fleet.system_id] + Vector2(8, -8)
-		if not rect.has_point(pos):
-			continue
+			pos = _world[fleet.system_id]
 		fleets.append({
 			"id": fleet.id,
 			"pos": pos,
+			"offset": Vector2.ZERO if fleet.in_transit else Vector2(8, -8),
 			"kind": _fleet_kind(_state, fleet),
 			"system_id": anchor,
 			"destination_system_id": fleet.destination_system_id,
@@ -302,17 +395,33 @@ func _build() -> Dictionary:
 
 	if _selected_fleet_id != -1 and _state.fleets.has(_selected_fleet_id):
 		var selected: Fleet = _state.fleets[_selected_fleet_id] as Fleet
+		if selected.in_transit and _world.has(selected.system_id) and _visible.has(selected.system_id):
+			route.append(_world[selected.system_id])
 		var start: int = selected.destination_system_id if selected.in_transit else selected.system_id
-		if _visible.has(start) and _state.systems.has(start):
-			route.append(_project((_state.systems[start] as StarSystem).position, fit))
+		if _visible.has(start) and _world.has(start):
+			route.append(_world[start])
 		for hop: Dictionary in selected.remaining_route:
 			var to_id: int = int(hop.get("to_system_id", -1))
-			if _visible.has(to_id) and _state.systems.has(to_id):
-				route.append(_project((_state.systems[to_id] as StarSystem).position, fit))
-		if selected.in_transit and _state.systems.has(selected.system_id) and _visible.has(selected.system_id):
-			route.insert(0, _project((_state.systems[selected.system_id] as StarSystem).position, fit))
+			if _visible.has(to_id) and _world.has(to_id):
+				route.append(_world[to_id])
+	return {"fleets": fleets, "route": route}
 
-	return {"systems": systems, "lanes": lanes, "fleets": fleets, "route": route}
+
+## Builds the list of primitives to draw. Only visible systems are included.
+## Positions are world coordinates; pan and zoom are applied when drawing.
+## The static part is reused unless knowledge, ownership, visibility, or the galaxy changed.
+func build_draw_list(state: WorldState, visible_system_ids: Array[int], selected_system_id: int, selected_fleet_id: int, reveal_all: bool) -> Dictionary:
+	_set_inputs(state, visible_system_ids, selected_system_id, selected_fleet_id, reveal_all)
+	_ensure_static()
+	_dynamic = _build_dynamic()
+	if _dynamic_layer != null:
+		_dynamic_layer.queue_redraw()
+	return {
+		"systems": _static_systems,
+		"lanes": _static_lanes,
+		"fleets": _dynamic["fleets"],
+		"route": _dynamic["route"],
+	}
 
 
 static func _fleet_kind(state: WorldState, fleet: Fleet) -> String:
@@ -328,48 +437,78 @@ static func _fleet_kind(state: WorldState, fleet: Fleet) -> String:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.08))
-	_draw_list = _build()
-	for lane: Dictionary in _draw_list["lanes"]:
-		draw_line(lane["from"], lane["to"], COLOR_LANE, 1.0)
-	var route: PackedVector2Array = _draw_list["route"]
-	if route.size() >= 2:
-		draw_polyline(route, COLOR_ROUTE, 2.5)
-	for item: Dictionary in _draw_list["systems"]:
+	if _state == null:
+		return
+	_ensure_static()
+	_dynamic = _build_dynamic()
+
+
+func _draw_static(canvas: CanvasItem) -> void:
+	if _state == null:
+		return
+	_ensure_static()
+	var fit: Dictionary = _fit()
+	var scale: float = maxf(float(fit["scale"]) * zoom, 0.0001)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_apply_transform(canvas)
+	for lane: Dictionary in _static_lanes:
+		canvas.draw_line(lane["from"], lane["to"], COLOR_LANE, 1.0 / scale)
+	for item: Dictionary in _static_systems:
 		var pos: Vector2 = item["pos"]
 		var style: String = item["style"]
 		if style == "known":
-			draw_arc(pos, 5.0, 0.0, TAU, 20, COLOR_KNOWN, 1.5)
+			canvas.draw_arc(pos, 5.0 / scale, 0.0, TAU, 20, COLOR_KNOWN, 1.5 / scale)
 		elif style == "explored":
-			draw_circle(pos, 5.0, COLOR_EXPLORED)
+			canvas.draw_circle(pos, 5.0 / scale, COLOR_EXPLORED)
 		else:
-			draw_circle(pos, 5.0, COLOR_SURVEYED)
-			draw_arc(pos, 8.0, 0.0, TAU, 24, COLOR_SURVEYED, 1.0)
+			canvas.draw_circle(pos, 5.0 / scale, COLOR_SURVEYED)
+			canvas.draw_arc(pos, 8.0 / scale, 0.0, TAU, 24, COLOR_SURVEYED, 1.0 / scale)
 		if bool(item["home"]):
-			var d: float = 11.0
-			draw_polyline(PackedVector2Array([pos + Vector2(0, -d), pos + Vector2(d, 0), pos + Vector2(0, d), pos + Vector2(-d, 0), pos + Vector2(0, -d)]), COLOR_HOME, 1.5)
+			var d: float = 11.0 / scale
+			canvas.draw_polyline(PackedVector2Array([pos + Vector2(0, -d), pos + Vector2(d, 0), pos + Vector2(0, d), pos + Vector2(-d, 0), pos + Vector2(0, -d)]), COLOR_HOME, 1.5 / scale)
 		var owned: String = item["owned"]
 		if owned != "":
-			draw_circle(pos + Vector2(7, 7), 3.0, COLOR_COLONY if owned == "colony" else COLOR_OUTPOST)
-		if bool(item["selected"]):
-			draw_arc(pos, 13.0, 0.0, TAU, 28, COLOR_SELECTED, 1.5)
-	for fleet: Dictionary in _draw_list["fleets"]:
-		var p: Vector2 = fleet["pos"]
+			canvas.draw_circle(pos + Vector2(7, 7) / scale, 3.0 / scale, COLOR_COLONY if owned == "colony" else COLOR_OUTPOST)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_dynamic(canvas: CanvasItem) -> void:
+	if _state == null:
+		return
+	var fit: Dictionary = _fit()
+	var scale: float = maxf(float(fit["scale"]) * zoom, 0.0001)
+	_apply_transform(canvas)
+	var route: PackedVector2Array = _dynamic.get("route", PackedVector2Array())
+	if route.size() >= 2:
+		canvas.draw_polyline(route, COLOR_ROUTE, 2.5 / scale)
+	if _selected_system_id != -1 and _visible.has(_selected_system_id) and _world.has(_selected_system_id):
+		canvas.draw_arc(_world[_selected_system_id], 13.0 / scale, 0.0, TAU, 28, COLOR_SELECTED, 1.5 / scale)
+	if _hover_id != -1 and _visible.has(_hover_id) and _world.has(_hover_id):
+		canvas.draw_arc(_world[_hover_id], 10.0 / scale, 0.0, TAU, 24, Color(1, 1, 1, 0.45), 1.0 / scale)
+	for fleet: Dictionary in _dynamic.get("fleets", []):
+		var p: Vector2 = (fleet["pos"] as Vector2) + (fleet["offset"] as Vector2) / scale
 		var color: Color = COLOR_OTHER
 		if fleet["kind"] == "hauler":
 			color = COLOR_HAULER
 		elif fleet["kind"] == "scout":
 			color = COLOR_SCOUT
-		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5), p + Vector2(4, 4), p + Vector2(-4, 4)]), color)
+		canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5) / scale, p + Vector2(4, 4) / scale, p + Vector2(-4, 4) / scale]), color)
 		if bool(fleet["selected"]):
-			draw_arc(p, 8.0, 0.0, TAU, 16, COLOR_SELECTED, 1.0)
+			canvas.draw_arc(p, 8.0 / scale, 0.0, TAU, 16, COLOR_SELECTED, 1.0 / scale)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func system_at(screen_pos: Vector2) -> int:
-	var list: Dictionary = _build()
+	if _state == null:
+		return -1
+	_ensure_static()
+	var fit: Dictionary = _fit()
+	var scale: float = maxf(float(fit["scale"]) * zoom, 0.0001)
+	var world: Vector2 = _unproject(screen_pos)
 	var best: int = -1
-	var best_dist: float = HIT_RADIUS
-	for item: Dictionary in list["systems"]:
-		var dist: float = (item["pos"] as Vector2).distance_to(screen_pos)
+	var best_dist: float = HIT_RADIUS / scale
+	for item: Dictionary in _static_systems:
+		var dist: float = (item["pos"] as Vector2).distance_to(world)
 		if dist <= best_dist:
 			best_dist = dist
 			best = int(item["id"])
@@ -436,14 +575,10 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			zoom = clampf(zoom * 1.15, MIN_ZOOM, MAX_ZOOM)
-			_centered_on_home = false
-			queue_redraw()
+			set_zoom(zoom * 1.15)
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			zoom = clampf(zoom / 1.15, MIN_ZOOM, MAX_ZOOM)
-			_centered_on_home = false
-			queue_redraw()
+			set_zoom(zoom / 1.15)
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.button_index == MOUSE_BUTTON_MIDDLE:
@@ -468,9 +603,7 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		if _dragging:
-			pan += mm.relative
-			_centered_on_home = false
-			queue_redraw()
+			pan_by(mm.relative)
 			return
 		var hover: int = system_at(mm.position)
 		if hover != _hover_id:
@@ -478,5 +611,7 @@ func _gui_input(event: InputEvent) -> void:
 			var text: String = tooltip_for(_state, hover, _reveal_all) if hover != -1 else ""
 			_tooltip.text = text
 			_tooltip.visible = text != ""
+			if _dynamic_layer != null:
+				_dynamic_layer.queue_redraw()
 		if _tooltip.visible:
 			_tooltip.position = mm.position + Vector2(14, 14)

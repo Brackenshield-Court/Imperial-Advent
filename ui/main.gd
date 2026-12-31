@@ -162,6 +162,7 @@ func _build_ui() -> void:
 	system_view.open_system_requested.connect(open_system)
 	system_view.open_planet_requested.connect(open_planet)
 	system_view.back_to_galaxy_requested.connect(show_galaxy_view)
+	system_view.fleet_selected.connect(_on_fleet_selected)
 	view_stack.add_child(system_view)
 
 	planet_scroll = ScrollContainer.new()

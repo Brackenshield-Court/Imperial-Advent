@@ -149,24 +149,52 @@ func _first_unknown(state: WorldState) -> int:
 	return -1
 
 
+func _time_build(map: Control, state: WorldState, ids: Array[int]) -> float:
+	var start: int = Time.get_ticks_usec()
+	map.call("build_draw_list", state, ids, -1, -1, true)
+	return float(Time.get_ticks_usec() - start) / 1000.0
+
+
 func _test_map_performance() -> void:
 	var state: WorldState = NewGameSetup.create_default_game(7, 2000)
+	var engine: SimulationEngine = SimulationEngine.new(state)
 	var map: Control = _new(MAP_PATH)
 	map.size = Vector2(1280, 720)
 	var ids: Array[int] = _visible_ids(state, true)
 	map.call("build_draw_list", state, ids, -1, -1, true)
-	var start: int = Time.get_ticks_usec()
+	var warm: float = _time_build(map, state, ids)
+	print("Slice 13 draw list: warm rebuild %.2f ms (not counted toward the budget)" % warm)
+
+	for zoom_case: String in ["default zoom", "fully zoomed out"]:
+		var budget: float = 16.0 if zoom_case == "default zoom" else 50.0
+		if zoom_case == "fully zoomed out":
+			map.call("set_zoom", 0.05)
+		else:
+			map.call("set_zoom", 1.0)
+		var tick_times: Array[float] = []
+		var pan_times: Array[float] = []
+		var zoom_times: Array[float] = []
+		for i: int in 10:
+			engine.step()
+			tick_times.append(_time_build(map, state, ids))
+			if map.has_method("pan_by"):
+				map.call("pan_by", Vector2(12, -7))
+			pan_times.append(_time_build(map, state, ids))
+			var z: float = float(map.get("zoom"))
+			map.call("set_zoom", z * (1.1 if i % 2 == 0 else 0.9))
+			zoom_times.append(_time_build(map, state, ids))
+		for case: Array in [["tick advance", tick_times], ["pan", pan_times], ["zoom", zoom_times]]:
+			var times: Array[float] = case[1]
+			var total: float = 0.0
+			var worst: float = 0.0
+			for t: float in times:
+				total += t
+				worst = maxf(worst, t)
+			var avg: float = total / float(times.size())
+			print("Slice 13 draw list: 2,000 systems, %s, %s: avg %.2f ms, worst %.2f ms (budget %.0f ms)" % [zoom_case, str(case[0]), avg, worst, budget])
+			_check(worst < budget, "2,000-system %s after %s stays under %.0f ms (worst %.2f ms)" % [zoom_case, str(case[0]), budget, worst])
 	var drawn: Dictionary = map.call("build_draw_list", state, ids, -1, -1, true)
-	var elapsed: int = Time.get_ticks_usec() - start
-	print("Slice 13 draw list: 2,000 systems at default zoom %.2f ms (budget 16 ms), systems %d" % [elapsed / 1000.0, (drawn.get("systems", []) as Array).size()])
-	_check(elapsed < 16000, "Draw-list build for 2,000 systems is under 16 ms")
-	if map.has_method("set_zoom"):
-		map.call("set_zoom", 0.05)
-	var start2: int = Time.get_ticks_usec()
-	map.call("build_draw_list", state, ids, -1, -1, true)
-	var elapsed2: int = Time.get_ticks_usec() - start2
-	print("Slice 13 draw list: 2,000 systems fully zoomed out %.2f ms (budget 50 ms)" % (elapsed2 / 1000.0))
-	_check(elapsed2 < 50000, "Draw-list build fully zoomed out is under 50 ms")
+	_check((drawn.get("systems", []) as Array).size() == ids.size(), "Performance map still draws every visible system")
 	map.queue_free()
 
 
@@ -358,6 +386,17 @@ func _test_ui_shell() -> void:
 		var q2: int = state.command_queue.size()
 		demolish.pressed.emit()
 		_check(state.command_queue.size() == q2 + 1 and state.command_queue[-1].command_type == Command.TYPE_DEMOLISH_BUILDING, "Slot Demolish enqueues DemolishBuilding")
+
+	# Fleet chips in the system view select the fleet.
+	_main.call("open_system", state.home_system_id)
+	var chip: Button = (_main.get("system_view") as Node).find_child("FleetChip_1", true, false) as Button
+	_check(chip != null, "System view shows a chip for the stationed fleet")
+	if chip != null:
+		_main.set("selected_fleet_id", -1)
+		chip.pressed.emit()
+		_check(int(_main.get("selected_fleet_id")) == 1, "Clicking a fleet chip selects that fleet, got %d" % int(_main.get("selected_fleet_id")))
+		var panel: Control = _main.get("fleet_panel") as Control
+		_check(panel != null and panel.is_visible_in_tree(), "Fleet panel stays open after selecting a fleet chip")
 
 	# Shortcuts and reset after load.
 	for _i: int in 12:
