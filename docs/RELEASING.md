@@ -25,6 +25,8 @@ The primary way to cut a release is to publish it from the GitHub web UI:
 
 Publishing creates the tag, and that tag push starts the workflow. The workflow builds the tagged commit and attaches the release files to the release that was just published. It does not change the release title or notes.
 
+Draft releases are not supported. Saving a draft does not create a tag, so it does not start the workflow, and the workflow does not look for or fill draft releases. Select **Publish release** to create the tag and start a build. If a draft already uses the same tag, the workflow's attempt to create a release fails.
+
 The tag must be `v` followed directly by the version, for example `v0.1.0`. The first release used the tag `v.0.1.0`, with an extra dot after the `v`; the workflow accepts that tag, but new tags should not include the extra dot.
 
 The same workflow also starts when a `v*` tag is pushed from a terminal:
@@ -42,11 +44,15 @@ To run the workflow manually, open **Actions**, select **Build and Publish Game 
 
 Every release, whether started manually or by pushing a tag, must build a commit that is reachable from `origin/main`. The workflow fetches full history and checks this with `git merge-base --is-ancestor`. The publish job checks it again before publishing, and also confirms that an existing tag still points to the commit that was built.
 
-If a release for the tag already exists and has no assets, the workflow attaches the three release files to it. This applies on a tag push and on a manual run, and it covers a release published from the web UI, which exists before the workflow finishes. The upload does not use `--clobber`, so if an asset with the same name appears between the check and the upload, the upload fails instead of replacing it. The release title and notes are left unchanged. A draft release with no assets is filled the same way when the workflow token can see it, and it stays a draft.
+If a release for the tag already exists and has no assets, the workflow attaches the three release files to it. This applies on a tag push and on a manual run, and it covers a release published from the web UI, which exists before the workflow finishes. The upload does not use `--clobber`, so if an asset with the same name appears between the check and the upload, the upload fails instead of replacing it. The release title and notes are left unchanged. After uploading to an empty release, the workflow reads the release again and fails unless its assets are exactly the three expected files: the Linux archive, the Windows archive, and `SHA256SUMS.txt`.
 
-If a release for the tag already exists and has any assets, the workflow fails by default. To replace its matching assets, start a manual run from `main` and enable **overwrite**, which defaults to false. A run started by pushing a tag never replaces assets on a release that already has them. Overwriting leaves the release title and notes unchanged. It is not atomic: if an upload fails partway, the release can contain a mix of old and new files, and `SHA256SUMS.txt` may not match. Rebuilding can produce different checksums. Avoid re-releasing a published version when possible; use a new version for fixes. A draft that already has assets is not overwritten; publish it or remove its assets first.
+Filling an empty release is not atomic. If one of the three uploads fails partway, the release can keep some of the files, and a later run fails because the release already has assets. The workflow does not delete anything automatically. To recover, start a manual run from `main` for the same tag with **overwrite** enabled, then verify the downloaded files against `SHA256SUMS.txt`. Overwriting replaces only assets with the same names. If the final asset check failed because the release has an extra file, remove that extra file from the release as well.
+
+If a release for the tag already exists and has any assets, the workflow fails by default. To replace its matching assets, start a manual run from `main` and enable **overwrite**, which defaults to false. A run started by pushing a tag never replaces assets on a release that already has them. Overwriting leaves the release title and notes unchanged. It is not atomic: if an upload fails partway, the release can contain a mix of old and new files, and `SHA256SUMS.txt` may not match. Rebuilding can produce different checksums. Avoid re-releasing a published version when possible; use a new version for fixes.
 
 If the existing release is immutable, the workflow fails without changing it. Use a new version.
+
+The workflow creates a new release only when the release lookup for the tag returns HTTP status 404, read from the HTTP response status line. Any other lookup error fails the workflow without creating or changing a release.
 
 The workflow has three jobs:
 

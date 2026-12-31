@@ -480,7 +480,7 @@ jobs:
             exit 1
           fi
 
-          # Print "draft<TAB>immutable<TAB>asset count<TAB>id" for one release object.
+          # Print "draft<TAB>immutable<TAB>asset count" for one release object.
           describe_release() {
             python3 -c '
           import json, sys
@@ -490,54 +490,60 @@ jobs:
               raise SystemExit("Release response has no asset list.")
           draft = release.get("draft") is True
           immutable = release.get("immutable") is True
-          print("\t".join(["true" if draft else "false", "true" if immutable else "false", str(len(assets)), str(release.get("id", ""))]))
+          print("\t".join(["true" if draft else "false", "true" if immutable else "false", str(len(assets))]))
           '
           }
 
+          # Read the HTTP status only from the status line that gh --include prints.
+          lookup_response="$RUNNER_TEMP/release-lookup-response"
+          lookup_errors="$RUNNER_TEMP/release-lookup-errors"
           status=0
-          lookup="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/${RELEASE_TAG}" 2>&1)" || status=$?
-          found=false
-          if [ "$status" -eq 0 ]; then
+          gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/${RELEASE_TAG}" > "$lookup_response" 2> "$lookup_errors" || status=$?
+          parse_status=0
+          parsed="$(python3 - "$lookup_response" "$status" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          text = Path(sys.argv[1]).read_bytes().decode("utf-8", errors="replace")
+          exit_status = int(sys.argv[2])
+          parts = re.split(r"\r?\n\r?\n", text, maxsplit=1)
+          first = parts[0].split("\n", 1)[0].removesuffix("\r")
+          match = re.fullmatch(r"HTTP/[0-9]+(?:\.[0-9]+)? ([0-9]{3})(?: .*)?", first)
+          if not match or len(parts) != 2:
+              raise SystemExit("The release lookup returned no readable HTTP status.")
+          code = match.group(1)
+          if exit_status == 0 and code == "200":
+              print("found")
+              sys.stdout.write(parts[1])
+          elif exit_status != 0 and code == "404":
+              print("missing")
+          else:
+              raise SystemExit(f"Unexpected HTTP status {code} from the release lookup.")
+          PY
+          )" || parse_status=$?
+          lookup_error_text="$(cat "$lookup_errors")"
+          rm -f "$lookup_response" "$lookup_errors"
+          if [ "$parse_status" -ne 0 ]; then
+            echo "::error::Could not look up the GitHub release: ${lookup_error_text}"
+            if [ "$status" -ne 0 ]; then
+              exit "$status"
+            fi
+            exit 1
+          fi
+          result="${parsed%%$'\n'*}"
+          lookup=""
+          if [[ "$parsed" == *$'\n'* ]]; then
+            lookup="${parsed#*$'\n'}"
+          fi
+          if [ "$result" = "found" ]; then
             found=true
-          elif [[ "$lookup" == *"HTTP 404"* ]]; then
-            # The by-tag endpoint returns only published releases. Look for a draft with this tag.
-            list_status=0
-            listing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" 2>&1)" || list_status=$?
-            if [ "$list_status" -ne 0 ]; then
-              echo "::error::Could not list GitHub releases: $listing"
-              exit "$list_status"
-            fi
-            draft_status=0
-            lookup="$(printf '%s' "$listing" | python3 -c '
-          import json, sys
-          tag = sys.argv[1]
-          decoder = json.JSONDecoder()
-          text = sys.stdin.read()
-          releases = []
-          index = 0
-          while True:
-              while index < len(text) and text[index].isspace():
-                  index += 1
-              if index >= len(text):
-                  break
-              page, index = decoder.raw_decode(text, index)
-              releases.extend(page)
-          matches = [r for r in releases if r.get("draft") is True and r.get("tag_name") == tag]
-          if len(matches) > 1:
-              raise SystemExit("More than one draft release uses this tag.")
-          if matches:
-              json.dump(matches[0], sys.stdout)
-          ' "$RELEASE_TAG")" || draft_status=$?
-            if [ "$draft_status" -ne 0 ]; then
-              echo "::error::Could not check for a draft release of ${RELEASE_TAG}."
-              exit 1
-            fi
-            if [ -n "$lookup" ]; then
-              found=true
-            fi
+          elif [ "$result" = "missing" ]; then
+            # The by-tag endpoint returns only published releases. Draft releases are not supported.
+            found=false
           else
-            echo "::error::Could not look up the GitHub release: $lookup"
-            exit "$status"
+            echo "::error::Could not read the release lookup result."
+            exit 1
           fi
 
           if [ "$found" = true ]; then
@@ -545,7 +551,7 @@ jobs:
               echo "::error::Could not read the existing release ${RELEASE_TAG}."
               exit 1
             fi
-            IFS=$'\t' read -r is_draft is_immutable asset_count release_id <<< "$description"
+            IFS=$'\t' read -r is_draft is_immutable asset_count <<< "$description"
             if [ "$is_immutable" = true ]; then
               echo "::error::Release ${RELEASE_TAG} is immutable, so its assets cannot be changed. Use a new version."
               exit 1
@@ -557,17 +563,31 @@ jobs:
             if [ "$asset_count" -eq 0 ]; then
               # Fill an empty release, such as one published from the web UI, without replacing anything.
               if [ "$is_draft" = true ]; then
-                if [[ ! "$release_id" =~ ^[0-9]+$ ]]; then
-                  echo "::error::Could not read the draft release id for ${RELEASE_TAG}."
-                  exit 1
-                fi
-                for asset in "${assets[@]}"; do
-                  gh api --method POST -H "Content-Type: application/octet-stream" \
-                    "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/${release_id}/assets?name=$(basename "$asset")" \
-                    --input "$asset" --silent
-                done
-              else
-                gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
+                echo "::error::Release ${RELEASE_TAG} is a draft. Draft releases are not supported; publish the release to create its tag."
+                exit 1
+              fi
+              gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
+
+              # Confirm that the release now has exactly the three expected files.
+              if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/${RELEASE_TAG}" | python3 -c '
+          import json, os, sys
+          release = json.load(sys.stdin)
+          assets = release.get("assets")
+          tag = os.environ["RELEASE_TAG"]
+          expected = sorted([
+              f"ImperialAdvent-{tag}-linux-x86_64.tar.gz",
+              f"ImperialAdvent-{tag}-windows-x86_64.zip",
+              "SHA256SUMS.txt",
+          ])
+          if not isinstance(assets, list) or any(not isinstance(a, dict) or not isinstance(a.get("name"), str) for a in assets):
+              raise SystemExit("Release response has no valid asset list.")
+          actual = [a["name"] for a in assets]
+          if sorted(actual) != expected:
+              raise SystemExit(f"Expected release assets {expected}, found {actual}.")
+
+          '; then
+                echo "::error::Could not confirm the assets of release ${RELEASE_TAG}. Check the release before retrying."
+                exit 1
               fi
             else
               if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] || [ "${OVERWRITE:-}" != "true" ]; then
@@ -575,7 +595,7 @@ jobs:
                 exit 1
               fi
               if [ "$is_draft" = true ]; then
-                echo "::error::Draft release ${RELEASE_TAG} already has assets. Publish or clear the draft before overwriting."
+                echo "::error::Release ${RELEASE_TAG} is a draft. Draft releases are not supported; publish the release to create its tag."
                 exit 1
               fi
               gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
