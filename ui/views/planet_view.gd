@@ -30,6 +30,19 @@ var _shipyard_box: VBoxContainer
 var _shipyard_queue_label: Label
 var _ship_selector: OptionButton
 var _ship_button: Button
+var _logistics_box: VBoxContainer
+var _logistics_label: Label
+var _logistics_resource: OptionButton
+var _target_input: SpinBox
+var _keep_input: SpinBox
+var _priority_input: SpinBox
+var _reserve_input: SpinBox
+var _logistics_apply: Button
+var _reserve_apply: Button
+var _logistics_message: Label
+var _logistics_resource_ids: Array[String] = []
+var _logistics_context: String = ""
+var _reserve_context: String = ""
 
 
 func _init() -> void:
@@ -76,6 +89,7 @@ func _init() -> void:
 	add_child(buildings_title)
 	_buildings_label = _add_text_label()
 	_build_production_controls()
+	_build_logistics_controls()
 	_build_shipyard_controls()
 
 
@@ -99,6 +113,9 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 		_overview_label.text = ""
 		_stockpile_label.text = ""
 		_buildings_label.text = ""
+		_logistics_box.visible = false
+		_logistics_context = ""
+		_reserve_context = ""
 		_clear_production_controls()
 		return
 
@@ -121,6 +138,7 @@ func refresh(state: WorldState, planet_id: int, deposits_visible: bool) -> void:
 	_refresh_economy(planet, deposits_visible)
 	_deposits_visible = deposits_visible
 	_refresh_production_controls(state, planet, deposits_visible)
+	_refresh_logistics_controls(state, planet)
 	_refresh_shipyard_controls(state, planet)
 
 	if not deposits_visible:
@@ -554,4 +572,187 @@ func _on_build_ship_pressed() -> void:
 		return
 	var class_id: String = str(_ship_selector.get_item_metadata(index))
 	_engine.enqueue_queue_ship(_state.tick, planet.id, class_id)
+	_after_order()
+
+
+func _add_number_input(parent: Control, caption: String, node_name: String, initial: int, minimum: int = 0) -> SpinBox:
+	var label: Label = Label.new()
+	label.text = caption
+	parent.add_child(label)
+	var input: SpinBox = SpinBox.new()
+	input.name = node_name
+	input.min_value = minimum
+	input.max_value = 1000000
+	input.step = 1
+	input.value = initial
+	input.custom_minimum_size = Vector2(90, 0)
+	parent.add_child(input)
+	return input
+
+
+func _build_logistics_controls() -> void:
+	_logistics_box = VBoxContainer.new()
+	_logistics_box.name = "LogisticsControls"
+	add_child(_logistics_box)
+	var title: Label = Label.new()
+	title.text = "Logistics"
+	_logistics_box.add_child(title)
+	_logistics_label = Label.new()
+	_logistics_label.name = "LogisticsSummary"
+	_logistics_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_logistics_box.add_child(_logistics_label)
+
+	var resources: Array[Dictionary] = ContentLoader.load_all_resources()
+	for resource: Dictionary in resources:
+		_logistics_resource_ids.append(str(resource["id"]))
+	_logistics_resource_ids.sort()
+
+	var row: HFlowContainer = HFlowContainer.new()
+	_logistics_box.add_child(row)
+	_logistics_resource = OptionButton.new()
+	_logistics_resource.name = "LogisticsResourceSelector"
+	row.add_child(_logistics_resource)
+	_logistics_resource.item_selected.connect(_on_logistics_resource_selected)
+	_target_input = _add_number_input(row, "Target", "StockTargetInput", 0)
+	_keep_input = _add_number_input(row, "Keep", "StockKeepInput", 0)
+	_priority_input = _add_number_input(row, "Priority", "StockPriorityInput", 1)
+	_logistics_apply = Button.new()
+	_logistics_apply.name = "SetStockTargetButton"
+	_logistics_apply.text = "Set Stock Levels"
+	_logistics_apply.pressed.connect(_on_set_stock_pressed)
+	row.add_child(_logistics_apply)
+
+	var reserve_row: HFlowContainer = HFlowContainer.new()
+	_logistics_box.add_child(reserve_row)
+	_reserve_input = _add_number_input(reserve_row, "Refuel Reserve", "RefuelReserveInput", 0)
+	_reserve_apply = Button.new()
+	_reserve_apply.name = "SetRefuelReserveButton"
+	_reserve_apply.text = "Set Refuel Reserve"
+	_reserve_apply.pressed.connect(_on_set_reserve_pressed)
+	reserve_row.add_child(_reserve_apply)
+
+	_logistics_message = Label.new()
+	_logistics_message.name = "LogisticsMessage"
+	_logistics_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_logistics_box.add_child(_logistics_message)
+	_logistics_box.visible = false
+
+
+func _selected_logistics_resource() -> String:
+	var index: int = _logistics_resource.selected
+	if index < 0 or index >= _logistics_resource.item_count:
+		return ""
+	return str(_logistics_resource.get_item_metadata(index))
+
+
+func _refresh_logistics_controls(state: WorldState, planet: Planet) -> void:
+	_logistics_box.visible = planet.owner_id == 1
+	if planet.owner_id != 1:
+		_logistics_context = ""
+		_reserve_context = ""
+		return
+
+	var configured: Array = planet.stock_targets.keys()
+	for key: Variant in planet.stock_keep:
+		if not planet.stock_targets.has(key):
+			configured.append(key)
+	configured.sort()
+	var lines: Array[String] = []
+	for key: Variant in configured:
+		var resource_id: String = str(key)
+		lines.append("%s — Target: %d | Keep: %d | Priority: %d" % [
+			resource_id,
+			int(planet.stock_targets.get(resource_id, 0)),
+			planet.get_stock_keep(resource_id),
+			int(planet.stock_priorities.get(resource_id, 1)),
+		])
+	if lines.is_empty():
+		lines.append("No stock levels configured")
+	lines.append("Refuel Reserve: %d fuel" % planet.refuel_reserve)
+	for cmd: Command in state.command_queue:
+		var pid: Variant = cmd.payload.get("planet_id", null)
+		if not (pid is int or pid is float) or int(pid) != planet.id:
+			continue
+		if cmd.command_type == Command.TYPE_SET_STOCK_TARGET:
+			var target: int = int(cmd.payload.get("target", 0))
+			var keep: int = int(cmd.payload.get("keep", -1))
+			lines.append("Pending: %s — Target: %d | Keep: %d | Priority: %d" % [
+				str(cmd.payload.get("resource_id", "")), target,
+				keep if keep >= 0 else target, int(cmd.payload.get("priority", 1)),
+			])
+		elif cmd.command_type == Command.TYPE_SET_REFUEL_RESERVE:
+			lines.append("Pending: Refuel Reserve: %d fuel" % int(cmd.payload.get("amount", 0)))
+	_logistics_label.text = "\n".join(lines)
+
+	var options: Array[String] = _logistics_resource_ids.duplicate()
+	for dictionary: Dictionary in [planet.stockpile, planet.stock_targets, planet.stock_keep]:
+		for key: Variant in dictionary:
+			if not options.has(str(key)):
+				options.append(str(key))
+	options.sort()
+	var previous: String = _selected_logistics_resource()
+	_set_options(_logistics_resource, options, options, previous)
+
+	var selected: String = _selected_logistics_resource()
+	var context: String = "%d:%d:%s:%d:%d:%d" % [
+		state.get_instance_id(), planet.id, selected,
+		int(planet.stock_targets.get(selected, 0)),
+		planet.get_stock_keep(selected),
+		int(planet.stock_priorities.get(selected, 1)),
+	]
+	if context != _logistics_context:
+		_logistics_context = context
+		_load_logistics_inputs()
+	var reserve_context: String = "%d:%d:%d" % [state.get_instance_id(), planet.id, planet.refuel_reserve]
+	if reserve_context != _reserve_context:
+		_reserve_context = reserve_context
+		_reserve_input.value = planet.refuel_reserve
+		_logistics_message.text = ""
+
+	_logistics_apply.disabled = _engine == null or selected.is_empty()
+	_reserve_apply.disabled = _engine == null
+
+
+func _load_logistics_inputs() -> void:
+	_logistics_message.text = ""
+	if _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	var resource_id: String = _selected_logistics_resource()
+	_target_input.value = int(planet.stock_targets.get(resource_id, 0))
+	_keep_input.value = planet.get_stock_keep(resource_id)
+	_priority_input.value = int(planet.stock_priorities.get(resource_id, 1))
+
+
+func _on_logistics_resource_selected(_index: int) -> void:
+	if _state != null and _state.planets.has(_planet_id):
+		_refresh_logistics_controls(_state, _state.planets[_planet_id] as Planet)
+
+
+func _on_set_stock_pressed() -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	var resource_id: String = _selected_logistics_resource()
+	if planet.owner_id != 1 or resource_id.is_empty():
+		return
+	var target: int = int(_target_input.value)
+	var keep: int = int(_keep_input.value)
+	if keep < target:
+		_logistics_message.text = "Keep level cannot be lower than stock target"
+		return
+	_logistics_message.text = ""
+	_engine.enqueue_command(Command.set_stock_target(
+		_state.tick, 0, planet.id, resource_id, target, int(_priority_input.value), keep
+	))
+	_after_order()
+
+
+func _on_set_reserve_pressed() -> void:
+	if _engine == null or _state == null or not _state.planets.has(_planet_id):
+		return
+	var planet: Planet = _state.planets[_planet_id] as Planet
+	if planet.owner_id != 1:
+		return
+	_engine.enqueue_command(Command.set_refuel_reserve(_state.tick, 0, planet.id, int(_reserve_input.value)))
 	_after_order()

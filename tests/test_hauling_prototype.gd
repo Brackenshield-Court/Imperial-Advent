@@ -232,7 +232,22 @@ func _test_commands() -> void:
 	_check(_events(events, "HaulLoaded", 1).size() == 1, "Queued load must emit HaulLoaded")
 	_check(src.get_stockpile("titanium_ore") == 70 and int(_cargo(f).get("titanium_ore", 0)) == 30, "Load must transfer goods to cargo")
 	_check(str(_job(f).get("phase", "")) == "to_dropoff", "Load must change phase to dropoff")
-	_rejected(engine, "SetAutoHaul", {"fleet_id": 1, "enabled": false}, "Cannot disable while carrying cargo")
+	# Slice 9: disabling auto-haul while carrying cargo succeeds and preserves the cargo.
+	_cmd(engine, "SetAutoHaul", {"fleet_id": 1, "enabled": false})
+	events = engine.step()
+	_check(_events(events, "AutoHaulChanged", 1).size() == 1 and not bool(f.get("auto_haul")), "Can disable auto-haul while carrying cargo")
+	_check(_job(f).is_empty() and int(_cargo(f).get("titanium_ore", 0)) == 30, "Disabling releases the job and preserves cargo")
+	_check(not (engine.get("_auto_hauler_fleet_ids") as Dictionary).has(1), "Disabling with cargo must untrack fleet")
+	# Deliver the preserved cargo manually, then return to automatic control.
+	if not f.in_transit and f.system_id != dst.system_id:
+		engine.enqueue_move_fleet(state.tick, 1, dst.system_id)
+	for _i: int in 20:
+		if not f.in_transit and f.system_id == dst.system_id:
+			break
+		engine.step()
+	_cmd(engine, "HaulUnload", _transfer(1, dst.id, 30))
+	_cmd(engine, "SetAutoHaul", {"fleet_id": 1, "enabled": true})
+	engine.step()
 
 	for _i: int in 20:
 		if _job(f).is_empty():

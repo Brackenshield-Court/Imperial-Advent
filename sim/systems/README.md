@@ -36,12 +36,15 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
    - In building order, production buildings reserve all recipe inputs at the start of a cycle. If any input is missing, they stall with `missing_inputs` without deducting anything and retry on later ticks.
    - Each active production tick advances the cycle; after the recipe's ticks, all outputs are added to the local stockpile. Brownouts and missing upkeep never charge reserved inputs twice.
 
-   - `SetStockTarget` sets an owned planet's target and priority for a resource. `SetAutoHaul` enables or disables automatic hauling and updates the fleet index.
-   - `HaulAssign` revalidates capacity, routes, surplus, demand, and reservations before assigning a job.
-   - `HaulLoad` transfers goods from the source planet to fleet cargo. `HaulUnload` transfers cargo to the destination and completes the job. Invalid hauling commands emit `OrderRejected` without changing goods.
+   - `SetStockTarget` sets an owned planet's target, keep level, and priority for a resource. If keep is omitted, it equals the target. Keep must not be lower than target.
+   - `SetRefuelReserve` sets an owned planet's non-negative fuel reserve and emits `RefuelReserveSet`.
+   - Commercial exports leave at least the keep level. For fuel, they leave at least the larger of keep and the refuel reserve.
+   - `SetAutoHaul` enables or disables automatic hauling and updates the fleet index. Disabling is allowed at any time: it clears the job and its reservations but keeps cargo aboard.
+   - `HaulAssign` revalidates capacity, routes, fuel range, surplus, demand, and reservations before assigning a job.
+   - `HaulLoad` transfers goods from the source planet to fleet cargo. `HaulUnload` transfers cargo to the destination and completes the job. A manual fleet that is not in transit can load or unload at any owned planet in its system; manual loading bypasses keep and refuel reserve. Invalid hauling commands emit `OrderRejected` without changing goods.
 
    - After energy balance, an owned planet with an active, powered shipyard advances the first item in its ship queue. A brownout or stalled shipyard pauses it. Completion spawns a fully fuelled ship in a new fleet and emits `ShipCompleted`; new haulers are registered as automatic haulers.
-   - **Refuelling (`EconomySystem.step_refuelling`):** visits only idle fleets tracked in `SimulationEngine._idle_fleet_ids`, in ascending order. Each ship takes up to 20 fuel per tick from local owned planets, in ascending planet ID order, and emits `ShipRefueled`.
+   - **Refuelling (`EconomySystem.step_refuelling`):** visits only idle fleets tracked in `SimulationEngine._idle_fleet_ids`, in ascending order. Each ship takes up to 20 fuel per tick from local owned planets, in ascending planet ID order, and emits `ShipRefueled`. Ships may use all local fuel down to zero, including the refuel reserve.
 
 4. **Hauling Phase (`HaulingSystem.step`)**
    - Iterates only `_auto_hauler_fleet_ids` in ascending ID order and considers only `_owned_planet_ids`. Both indexes are rebuilt in `set_state()`.
@@ -49,6 +52,8 @@ Each call to `SimulationEngine.step()` advances the simulation by exactly **1 ti
    - Inbound jobs reserve destination demand. Jobs awaiting pickup reserve source surplus; loading removes the source reservation because the goods have already left that planet. Queued assignments are included.
    - Queues `HaulAssign`, `MoveFleet`, `HaulLoad`, and `HaulUnload` for the next tick while avoiding duplicate pending orders.
    - Records `last_haul_decision` and emits `HaulSkipped` only when a skip decision changes.
+   - Checks fuel for both the trip to pickup and the trip to delivery, allowing for refuelling at the source. A hauler that can refuel locally waits instead of queueing a move that would be rejected. Routes beyond range skip with `Skipped: insufficient fuel for route`.
+   - An idle hauler blocked by fuel travels to the nearest reachable owned system with fuel, choosing the lowest system ID on ties.
 
 5. **Heartbeat Phase (`HeartbeatSystem.step`)**
    - Draws one integer from `state.rng` (`state.rng.randi()`) and stores it in `state.last_heartbeat_roll`.

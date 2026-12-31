@@ -305,3 +305,21 @@ static func fleet_max_jumps(state: WorldState, fleet: Fleet) -> int:
 		var jumps: int = int(maxi(0, ship.fuel) / design.fuel_burn_per_jump)
 		result = jumps if result == -1 else mini(result, jumps)
 	return result
+
+
+static func fleet_max_jumps_when_full(state: WorldState, fleet: Fleet) -> int:
+	var result: int = -1
+	if state == null or fleet == null:
+		return result
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if not state.ship_designs.has(ship.design_id):
+			continue
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		if design.fuel_burn_per_jump <= 0:
+			continue
+		var jumps: int = int(maxi(0, design.fuel_capacity) / design.fuel_burn_per_jump)
+		result = jumps if result == -1 else mini(result, jumps)
+	return result

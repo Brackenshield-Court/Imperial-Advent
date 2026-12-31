@@ -329,3 +329,35 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - Hidden deposits now read `Unrevealed — survey this system to reveal deposits`.
 3. **Fuel preview**
    - FleetPanel shows the route's required hops against the weakest ship's range and disables `Issue Move Order` when fuel is insufficient.
+
+## Decisions of 2026-12-30 (Slice 9 autonomous logistics)
+
+1. **Separate target and keep levels**
+   - `Planet.stock_keep` stores the export threshold per resource. A resource without an explicit keep level uses its stock target.
+   - `SetStockTarget` sets keep to the target when keep is omitted or negative, and rejects keep below target.
+   - Resources present only in `stock_keep` export above that level and do not request goods.
+   - There is still no minimum shipment size.
+   - Supersedes: Slice 6b decision 1, where the keep level always equalled the stock target.
+
+2. **Two-tier fuel reserves**
+   - `Planet.refuel_reserve` defaults to zero and changes only through `SetRefuelReserve`.
+   - Commercial fuel exports stop at `maxi(keep, refuel_reserve)`. Assignment and loading recheck this floor.
+   - Ship refuelling can still draw local fuel down to zero.
+
+3. **Fuel-aware hauling**
+   - Matching checks both legs against full-tank range and current fuel. Fuel at the source allows refuelling before the second leg.
+   - If any candidate is waiting for local refuelling and no job can start, the hauler reports `Skipped: waiting to refuel`; otherwise a fuel failure reports `Skipped: insufficient fuel for route`.
+   - An idle hauler blocked by fuel moves to the nearest reachable owned fuel system by hop count, breaking ties by lowest system ID.
+   - Feasibility does not require fuel for a return trip after delivery.
+
+4. **Automatic and manual control**
+   - `SetAutoHaul(false)` succeeds for any existing fleet, including one carrying cargo. It clears the haul job and reservations, preserves cargo, and sets the decision to `Manual control`.
+   - A fleet switched back to automatic with leftover cargo skips until the cargo is unloaded.
+   - Manual fleets may load and unload at any local owned planet while idle. Manual loading bypasses keep and refuel reserve. Manual unloading emits `HaulDelivered` with `source_planet_id: -1`.
+   - A fleet already in transit continues its current movement when control changes.
+   - Supersedes: Slice 6b decision 4, which rejected disabling auto-haul while the fleet carried cargo.
+
+5. **Roadmap split**
+   - Slice 13 becomes Basic UI, followed by review and playtesting. The balance and autonomous playthrough gate moves to Slice 14.
+   - Upgradable shipyards and fleet auto-reinforcement are added to Slice 11, before save and load in Slice 12.
+   - Supersedes: the roadmap entry that made Slice 13 the balance and playthrough gate.

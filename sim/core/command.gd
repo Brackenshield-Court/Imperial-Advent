@@ -6,6 +6,7 @@ const TYPE_PLACE_BUILDING: String = "PlaceBuilding"
 const TYPE_QUEUE_BUILDING: String = "QueueBuilding"
 const TYPE_SET_BUILDING_RECIPE: String = "SetBuildingRecipe"
 const TYPE_SET_STOCK_TARGET: String = "SetStockTarget"
+const TYPE_SET_REFUEL_RESERVE: String = "SetRefuelReserve"
 const TYPE_SET_AUTO_HAUL: String = "SetAutoHaul"
 const TYPE_HAUL_ASSIGN: String = "HaulAssign"
 const TYPE_HAUL_LOAD: String = "HaulLoad"
@@ -107,13 +108,29 @@ static func set_stock_target(
 	p_planet_id: int,
 	p_resource_id: String,
 	p_target: int,
-	p_priority: int = 1
+	p_priority: int = 1,
+	p_keep: int = -1
 ) -> Command:
-	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_STOCK_TARGET, {
+	var data: Dictionary = {
 		"planet_id": p_planet_id,
 		"resource_id": p_resource_id,
 		"target": p_target,
 		"priority": p_priority,
+	}
+	if p_keep >= 0:
+		data["keep"] = p_keep
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_STOCK_TARGET, data)
+
+
+static func set_refuel_reserve(
+	p_target_tick: int,
+	p_sequence_number: int,
+	p_planet_id: int,
+	p_amount: int
+) -> Command:
+	return Command.new(p_target_tick, p_sequence_number, TYPE_SET_REFUEL_RESERVE, {
+		"planet_id": p_planet_id,
+		"amount": p_amount,
 	})
 
 

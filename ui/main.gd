@@ -158,6 +158,7 @@ func _build_ui() -> void:
 	fleet_panel.fleet_selected.connect(_on_fleet_selected)
 	fleet_panel.move_order_requested.connect(_on_move_order_requested)
 	fleet_panel.survey_order_requested.connect(_on_survey_order_requested)
+	fleet_panel.logistics_command_queued.connect(_on_fleet_logistics_queued)
 	right_panel.add_child(fleet_panel)
 
 	var bottom_panel: PanelContainer = PanelContainer.new()
@@ -385,6 +386,12 @@ func _on_move_order_requested(fleet_id: int, destination_system_id: int) -> void
 	if engine == null:
 		return
 	engine.enqueue_move_fleet(state.tick, fleet_id, destination_system_id)
+	_refresh_ui()
+	if paused:
+		fleet_panel.show_queued_hint(state.tick)
+
+
+func _on_fleet_logistics_queued() -> void:
 	_refresh_ui()
 	if paused:
 		fleet_panel.show_queued_hint(state.tick)
