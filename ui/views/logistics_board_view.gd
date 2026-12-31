@@ -46,19 +46,28 @@ func _add_label(node_name: String) -> Label:
 	return label
 
 
-static func _planet_name(state: WorldState, planet_id: int) -> String:
+static func _planet_name(state: WorldState, planet_id: int, reveal_all: bool = true) -> String:
 	if state.planets.has(planet_id):
-		return (state.planets[planet_id] as Planet).name
+		var planet: Planet = state.planets[planet_id] as Planet
+		if not _system_visible(state, planet.system_id, reveal_all):
+			return "Unknown planet"
+		return planet.name
 	return "planet %d" % planet_id
 
 
-static func _system_name(state: WorldState, system_id: int) -> String:
+static func _system_visible(state: WorldState, system_id: int, reveal_all: bool) -> bool:
+	return reveal_all or state.get_system_knowledge(system_id) != ExplorationSystem.KNOWLEDGE_UNKNOWN
+
+
+static func _system_name(state: WorldState, system_id: int, reveal_all: bool = true) -> String:
+	if not _system_visible(state, system_id, reveal_all):
+		return "Unknown system"
 	if state.systems.has(system_id):
 		return (state.systems[system_id] as StarSystem).name
 	return "system %d" % system_id
 
 
-func refresh(state: WorldState, engine: SimulationEngine) -> void:
+func refresh(state: WorldState, engine: SimulationEngine, reveal_all: bool = true) -> void:
 	if state == null or engine == null:
 		_summary_label.text = "No game loaded"
 		return
@@ -71,7 +80,7 @@ func refresh(state: WorldState, engine: SimulationEngine) -> void:
 		var d: Dictionary = entry
 		var limit: int = int(d.get("max_jumps", 0))
 		shortage_lines.append("%s (%s) — %s: %d/%d | priority %d | max jumps %s | inbound %d | unmet %d\n    %s" % [
-			str(d.get("planet_name", "")), _system_name(state, int(d.get("system_id", -1))),
+			(_planet_name(state, int(d.get("planet_id", -1)), reveal_all) if not reveal_all else str(d.get("planet_name", ""))), _system_name(state, int(d.get("system_id", -1)), reveal_all),
 			str(d.get("resource_id", "")), int(d.get("stock", 0)), int(d.get("target", 0)),
 			int(d.get("priority", 1)), "unlimited" if limit <= 0 else str(limit),
 			int(d.get("in_transit_in", 0)), int(d.get("unmet_deficit", 0)),
@@ -84,8 +93,8 @@ func refresh(state: WorldState, engine: SimulationEngine) -> void:
 		var d: Dictionary = entry
 		assignment_lines.append("%s: %d %s from %s to %s (%s)" % [
 			str(d.get("fleet_name", "")), int(d.get("amount", 0)), str(d.get("resource_id", "")),
-			_planet_name(state, int(d.get("source_planet_id", -1))),
-			_planet_name(state, int(d.get("dest_planet_id", -1))),
+			_planet_name(state, int(d.get("source_planet_id", -1)), reveal_all),
+			_planet_name(state, int(d.get("dest_planet_id", -1)), reveal_all),
 			str(d.get("phase", "")),
 		])
 	_assignments_label.text = "None" if assignment_lines.is_empty() else "\n".join(assignment_lines)
@@ -97,7 +106,7 @@ func refresh(state: WorldState, engine: SimulationEngine) -> void:
 		var status: String = str(d.get("status", "idle"))
 		counts[status] = int(counts.get(status, 0)) + 1
 		var line: String = "%s (%s): %s | idle %d ticks | %s" % [
-			str(d.get("fleet_name", "")), _system_name(state, int(d.get("system_id", -1))),
+			str(d.get("fleet_name", "")), _system_name(state, int(d.get("system_id", -1)), reveal_all),
 			status.capitalize(), int(d.get("idle_ticks", 0)), str(d.get("last_decision", "")),
 		]
 		if not str(d.get("stuck_reason", "")).is_empty():

@@ -861,7 +861,9 @@ static func _starvation_reason(
 			var leg1: int = _hops(state, fleet.system_id, source.system_id, route_finder)
 			if leg1 < 0:
 				continue
-			if full_range == -1 or (leg1 <= full_range and leg2 <= full_range):
+			# Use the same fuel check the hauler uses when it picks a job, so one
+			# condition gets one label.
+			if _job_fuel_status(state, fleet, source, leg1, leg2) != SKIP_FUEL:
 				return "Waiting for auto-haulers (busy or refuelling)"
 	return "Auto-haulers lack fuel range"
 

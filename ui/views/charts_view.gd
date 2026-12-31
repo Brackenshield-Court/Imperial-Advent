@@ -79,7 +79,7 @@ class ChartCanvas extends Control:
 func _init() -> void:
 	name = "ChartsView"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_FILL
 	var title: Label = Label.new()
 	title.text = "Charts (sampled every 6 ticks; history is not saved)"
 	add_child(title)
@@ -134,7 +134,17 @@ func refresh() -> void:
 				_hidden_resources[res] = true
 			refresh()
 		)
-		_legend.add_child(toggle)
+		var entry: HBoxContainer = HBoxContainer.new()
+		entry.add_theme_constant_override("separation", 2)
+		var swatch: ColorRect = ColorRect.new()
+		swatch.name = "LegendSwatch_%s" % res
+		swatch.color = palette[i % palette.size()]
+		swatch.custom_minimum_size = Vector2(12, 12)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry.add_child(swatch)
+		entry.add_child(toggle)
+		_legend.add_child(entry)
 		if _hidden_resources.has(res):
 			continue
 		var values: Array[float] = []

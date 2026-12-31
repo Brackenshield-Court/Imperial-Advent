@@ -456,3 +456,41 @@ Items 1–4 are **design spec MVP defaults, flagged for project-owner review aft
    - The galaxy map keeps a static layer for systems, lanes, knowledge rings, and ownership badges, and a dynamic layer for fleets, routes, selection, and hover.
    - The static layer is rebuilt only when visibility, knowledge, ownership, or the galaxy changes. Ownership is keyed on a signature of owned planets, not on the tick.
    - Positions are cached in world space. Pan and zoom are applied with `draw_set_transform`.
+
+
+
+## Decisions of 2026-12-30 (review fixes for Slices 9-13)
+
+1. **Simulation**
+   - Shipyards are assigned smallest capable hull scale first, so a larger yard stays free for larger hulls.
+   - When colonization removes a fleet, the engine clears that fleet from the auto-reinforce and reinforcing indexes in the same tick.
+   - The starvation reason uses the same fuel check as job selection (`_job_fuel_status`), so a job that lacks fuel range is reported as "Auto-haulers lack fuel range".
+
+2. **Saves**
+   - `deserialize` rejects a schema version below 1, a non-integral schema version, and world data missing `tick`, `systems`, or `planets`.
+   - Saves are written to a `.tmp` file in the same directory and renamed over the slot. A failed write leaves the existing slot intact. Temp files are not listed because only `.json` files are shown.
+
+3. **Fog**
+   - The logistics board masks system and planet names in unknown systems when Reveal Galaxy is off.
+   - An in-transit fleet is drawn at the lane midpoint only when both ends are visible. Otherwise it is anchored on the visible end.
+
+4. **UI**
+   - Clicking a planet in the orbit diagram opens the planet view.
+   - View > Planet with no valid planet does nothing.
+   - The Game menu order is New Game, Save, Load, separator, Quit.
+   - The inline Save/Load bar is removed. The Game menu, F5 and F9 replace it. A hidden status label keeps the last save/load message.
+   - The shipyard controls sit in a styled card with a progress bar for each queued ship. The button keeps the text "Build Ship" because an earlier test checks that text.
+   - The legacy overview, settlement, and stockpile text lines are hidden because the header card, energy bar, and stockpile table show the same figures. They stay in the tree so earlier tests that read their text keep working. Colonize and outpost buttons stay because they are actions.
+   - The chart legend shows a colour swatch for each resource. ChartsView keeps its content height inside the existing scroll container.
+   - `HistoryRecorder` reuses the engine's cached routes and tracked planets when it is bound to the engine.
+
+5. **Held for Slice 14**
+   - Culling inside `_draw()` (worst 4.95 ms in the independent review).
+   - The static map layer rebuild of about 16 ms after a knowledge change.
+
+6. **Unchanged**
+   - Starting titanium is unchanged, pending a decision.
+   - Reveal Galaxy stays on by default.
+
+7. **Starting titanium**
+   - Starting titanium 100, unchanged; the plateau at ~46 against the shipyard's 50 is held for Slice 14 by owner decision.

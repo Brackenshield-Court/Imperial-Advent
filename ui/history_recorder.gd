@@ -7,6 +7,12 @@ const SAMPLE_INTERVAL: int = 6
 const MAX_SAMPLES: int = 200
 
 var samples: Array[Dictionary] = []
+var _engine: SimulationEngine = null
+
+
+## Binds the running engine so shortage sampling reuses its cached routes and owned planets.
+func bind_engine(engine: SimulationEngine) -> void:
+	_engine = engine
 
 
 func clear() -> void:
@@ -28,7 +34,7 @@ static func _visible(state: WorldState, system_id: int, reveal_all: bool) -> boo
 	return reveal_all or state.get_system_knowledge(system_id) != ExplorationSystem.KNOWLEDGE_UNKNOWN
 
 
-static func capture(state: WorldState, reveal_all: bool) -> Dictionary:
+func capture(state: WorldState, reveal_all: bool) -> Dictionary:
 	var stock: Dictionary = {}
 	var by_planet: Dictionary = {}
 	var energy_produced: int = 0
@@ -68,14 +74,20 @@ static func capture(state: WorldState, reveal_all: bool) -> Dictionary:
 
 	var shortages: int = 0
 	var owned: Dictionary = {}
-	for key: Variant in planet_ids:
-		if (state.planets[key] as Planet).owner_id == 1:
-			owned[int(key)] = true
 	var hauler_ids: Dictionary = {}
-	for key: Variant in state.fleets.keys():
-		if (state.fleets[key] as Fleet).auto_haul:
-			hauler_ids[int(key)] = true
-	var board: Dictionary = HaulingSystem.new().build_status_board(state, func(a: int, b: int) -> Array[Dictionary]: return Pathfinder.find_route(state, a, b), owned, hauler_ids)
+	var finder: Callable = func(a: int, b: int) -> Array[Dictionary]: return Pathfinder.find_route(state, a, b)
+	if _engine != null and _engine.state == state:
+		owned = _engine.get("_owned_planet_ids") as Dictionary
+		hauler_ids = _engine.get("_auto_hauler_fleet_ids") as Dictionary
+		finder = Callable(_engine, "find_route")
+	else:
+		for key: Variant in planet_ids:
+			if (state.planets[key] as Planet).owner_id == 1:
+				owned[int(key)] = true
+		for key: Variant in state.fleets.keys():
+			if (state.fleets[key] as Fleet).auto_haul:
+				hauler_ids[int(key)] = true
+	var board: Dictionary = HaulingSystem.new().build_status_board(state, finder, owned, hauler_ids)
 	for row: Variant in board.get("shortages", []):
 		if row is Dictionary:
 			var planet_id: int = int((row as Dictionary).get("planet_id", -1))

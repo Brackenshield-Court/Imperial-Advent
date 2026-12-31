@@ -577,31 +577,35 @@ func _find_button(node: Node, text: String) -> Button:
 
 
 func _test_ui_smoke() -> void:
-	var save_btn: Button = _find_button(_main, "Save")
-	var load_btn: Button = _find_button(_main, "Load")
-	_check(save_btn != null and load_btn != null, "Main UI provides Save and Load buttons")
-	if save_btn == null or load_btn == null:
-		return
+	# The inline Save/Load bar was removed in the review fixes; the Game menu, F5 and F9
+	# replace it, and they call the same quick_save/quick_load methods.
 	var state: WorldState = _main.get("state") as WorldState
 	for _i: int in 12:
 		_main.call("step_single_tick")
 	var tick: int = state.tick
 	var snapshot: String = _canon(state)
-	save_btn.pressed.emit()
-	_check(FileAccess.file_exists(QUICKSAVE), "Save button writes the quick save")
+	_main.call("quick_save")
+	_check(FileAccess.file_exists(QUICKSAVE), "Quick save writes the quick save")
 	for _i: int in 5:
 		_main.call("step_single_tick")
-	load_btn.pressed.emit()
+	_main.call("quick_load")
 	var after: WorldState = _main.get("state") as WorldState
-	_check(after.tick == tick and _canon(after) == snapshot, "Load button restores the saved tick and state")
+	_check(after.tick == tick and _canon(after) == snapshot, "Quick load restores the saved tick and state")
 	_write(QUICKSAVE, "{broken")
-	load_btn.pressed.emit()
+	_main.call("quick_load")
 	var still: WorldState = _main.get("state") as WorldState
 	_check(still.tick == tick and _canon(still) == snapshot, "Failed UI load leaves the game unchanged")
 	var label: Label = _main.find_child("SaveLoadMessage", true, false) as Label
 	_check(label != null and not label.text.is_empty(), "Failed UI load shows an error label")
-	var list: ItemList = _main.find_child("SaveFileList", true, false) as ItemList
-	_check(list != null and list.item_count >= 1, "Main UI lists save files")
+	# The inline save list was removed; saved files are listed in Game > Load.
+	var game_menu: PopupMenu = null
+	for node: Node in _main.find_children("*", "MenuButton", true, false):
+		if (node as MenuButton).text == "Game":
+			game_menu = (node as MenuButton).get_popup()
+	if game_menu != null:
+		game_menu.about_to_popup.emit()
+	var load_menu: PopupMenu = game_menu.get_node_or_null("LoadMenu") as PopupMenu if game_menu != null else null
+	_check(load_menu != null and load_menu.item_count >= 1, "Game > Load lists save files")
 
 
 func _test_over_template() -> void:

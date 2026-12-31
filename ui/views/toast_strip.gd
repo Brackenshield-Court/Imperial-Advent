@@ -22,6 +22,13 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## Shows a UI message, such as a save or load result, as a toast.
+func push_message(text: String) -> void:
+	if text.is_empty():
+		return
+	_add_toast(text, "message", -1)
+
+
 func toast_count() -> int:
 	return _toasts.size()
 

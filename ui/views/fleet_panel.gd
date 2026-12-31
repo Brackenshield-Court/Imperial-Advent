@@ -48,12 +48,42 @@ var _template_button: Button
 var _reinforce_toggle: Button
 var _merge_selector: OptionButton
 var _merge_button: Button
+var _scroll: ScrollContainer
+var _content: VBoxContainer
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_SORT_CHILDREN or what == NOTIFICATION_CHILD_ORDER_CHANGED:
+		_adopt_children()
+
+
+func _adopt_children() -> void:
+	if _content == null:
+		return
+	for child: Node in get_children():
+		if child == _scroll:
+			continue
+		remove_child(child)
+		_content.add_child(child)
 
 
 func _init() -> void:
 	name = "FleetPanel"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Contents live in their own vertical scroll so the dock never raises the
+	# window's minimum height. Some sections are built lazily, so children added
+	# later are moved into the scroll on the next notification.
+	_scroll = ScrollContainer.new()
+	_scroll.name = "FleetPanelScroll"
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_scroll)
+	_content = VBoxContainer.new()
+	_content.name = "FleetPanelContent"
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_content)
 
 	var title: Label = Label.new()
 	title.text = "Fleets & Orders"
@@ -458,6 +488,7 @@ func _build_logistics_controls() -> void:
 	_manual_amount.step = 1
 	_manual_amount.value = 1
 	_manual_amount.prefix = "Amount"
+	_manual_amount.custom_minimum_size.x = 120
 	row.add_child(_manual_amount)
 
 	var buttons: HBoxContainer = HBoxContainer.new()
@@ -673,6 +704,7 @@ func _build_reinforcement_controls() -> void:
 	_template_count.max_value = 100
 	_template_count.step = 1
 	_template_count.prefix = "Target"
+	_template_count.custom_minimum_size.x = 120
 	row.add_child(_template_count)
 	_template_button = Button.new()
 	_template_button.name = "SetFleetTemplateButton"
