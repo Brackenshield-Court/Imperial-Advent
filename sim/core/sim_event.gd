@@ -34,6 +34,7 @@ const TYPE_SHIPYARD_UPGRADED: String = "ShipyardUpgraded"
 const TYPE_FLEET_TEMPLATE_SET: String = "FleetTemplateSet"
 const TYPE_AUTO_REINFORCE_CHANGED: String = "AutoReinforceChanged"
 const TYPE_FLEETS_MERGED: String = "FleetsMerged"
+const TYPE_FLEET_OVER_TEMPLATE: String = "FleetOverTemplate"
 const TYPE_REINFORCEMENT_STRANDED: String = "ReinforcementStranded"
 
 var tick: int = 0
@@ -53,3 +54,13 @@ func to_dict() -> Dictionary:
 		"event_type": event_type,
 		"data": data.duplicate(true),
 	}
+
+
+static func from_dict(data: Dictionary) -> SimEvent:
+	var payload_value: Variant = SaveCodec.normalize(data.get("data", {}))
+	var payload: Dictionary = payload_value as Dictionary if payload_value is Dictionary else {}
+	return SimEvent.new(
+		SaveCodec.int_of(data, "tick"),
+		SaveCodec.str_of(data, "event_type"),
+		payload
+	)

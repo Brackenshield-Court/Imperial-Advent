@@ -29,3 +29,13 @@ func to_dict() -> Dictionary:
 		"ticks_remaining": ticks_remaining,
 		"total_ticks": total_ticks,
 	}
+
+
+static func from_dict(data: Dictionary) -> ConstructionItem:
+	var item: ConstructionItem = ConstructionItem.new()
+	item.id = SaveCodec.int_of(data, "id")
+	item.building_id = SaveCodec.str_of(data, "building_id")
+	item.slot_type = SaveCodec.str_of(data, "slot_type")
+	item.ticks_remaining = SaveCodec.int_of(data, "ticks_remaining")
+	item.total_ticks = SaveCodec.int_of(data, "total_ticks")
+	return item

@@ -500,3 +500,27 @@ static func _merge_allowed(fleet: Fleet) -> bool:
 
 func to_dict() -> Dictionary:
 	return {}
+
+
+static func over_template_note(state: WorldState, fleet: Fleet) -> SimEvent:
+	if fleet.target_composition.is_empty():
+		return null
+	var counts: Dictionary = {}
+	for ship_id: int in fleet.ship_ids:
+		if not state.ships.has(ship_id):
+			continue
+		var ship: Ship = state.ships[ship_id] as Ship
+		if ship == null or not state.ship_designs.has(ship.design_id):
+			continue
+		var design: ShipDesign = state.ship_designs[ship.design_id] as ShipDesign
+		var class_id: String = design.class_id
+		counts[class_id] = int(counts.get(class_id, 0)) + 1
+	for class_id: Variant in counts.keys():
+		var wanted: int = int(fleet.target_composition.get(str(class_id), 0))
+		if int(counts[class_id]) > wanted:
+			return SimEvent.new(state.tick, SimEvent.TYPE_FLEET_OVER_TEMPLATE, {
+				"fleet_id": fleet.id,
+				"ship_count": fleet.ship_ids.size(),
+				"class_id": str(class_id),
+			})
+	return null

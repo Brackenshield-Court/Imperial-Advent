@@ -45,3 +45,13 @@ func to_dict() -> Dictionary:
 		"travel_ticks": travel_ticks,
 		"distance": distance,
 	}
+
+
+static func from_dict(data: Dictionary) -> Lane:
+	var lane: Lane = Lane.new()
+	lane.id = SaveCodec.int_of(data, "id")
+	lane.system_a_id = SaveCodec.int_of(data, "system_a_id")
+	lane.system_b_id = SaveCodec.int_of(data, "system_b_id")
+	lane.travel_ticks = SaveCodec.int_of(data, "travel_ticks", 1)
+	lane.distance = SaveCodec.int_of(data, "distance")
+	return lane

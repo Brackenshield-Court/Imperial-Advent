@@ -30,3 +30,16 @@ func to_dict() -> Dictionary:
 		"planet_ids": planet_ids.duplicate(),
 		"lane_ids": lane_ids.duplicate(),
 	}
+
+
+static func from_dict(data: Dictionary) -> StarSystem:
+	var system: StarSystem = StarSystem.new()
+	system.id = SaveCodec.int_of(data, "id")
+	system.name = SaveCodec.str_of(data, "name")
+	var pos: Variant = data.get("position", {})
+	if pos is Dictionary:
+		var pd: Dictionary = pos
+		system.position = Vector2(SaveCodec.float_of(pd, "x"), SaveCodec.float_of(pd, "y"))
+	system.planet_ids = SaveCodec.int_array(data.get("planet_ids", []))
+	system.lane_ids = SaveCodec.int_array(data.get("lane_ids", []))
+	return system

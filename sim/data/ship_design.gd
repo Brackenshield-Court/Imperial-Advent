@@ -84,3 +84,22 @@ func to_dict() -> Dictionary:
 		"unlocked_by": unlocked_by,
 		"hull_scale": hull_scale,
 	}
+
+
+static func from_dict(data: Dictionary) -> ShipDesign:
+	var design: ShipDesign = ShipDesign.new()
+	design.id = SaveCodec.int_of(data, "id")
+	design.name = SaveCodec.str_of(data, "name")
+	design.max_hull = SaveCodec.float_of(data, "max_hull", 100.0)
+	design.speed = SaveCodec.float_of(data, "speed", 1.0)
+	design.weapons = SaveCodec.string_array(data.get("weapons", []))
+	design.cargo_capacity = SaveCodec.int_of(data, "cargo_capacity")
+	design.class_id = SaveCodec.str_of(data, "class_id")
+	design.role = SaveCodec.str_of(data, "role")
+	design.fuel_capacity = SaveCodec.int_of(data, "fuel_capacity")
+	design.fuel_burn_per_jump = SaveCodec.int_of(data, "fuel_burn_per_jump")
+	design.build_cost = SaveCodec.int_values(data.get("build_cost", {}))
+	design.build_ticks = SaveCodec.int_of(data, "build_ticks")
+	design.unlocked_by = SaveCodec.str_of(data, "unlocked_by")
+	design.hull_scale = SaveCodec.int_of(data, "hull_scale", 1)
+	return design

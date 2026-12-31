@@ -106,3 +106,75 @@ func _serialize_knowledge() -> Dictionary:
 	for key: Variant in keys:
 		result[str(key)] = str(system_knowledge[key])
 	return result
+
+
+static func from_dict(data: Dictionary) -> WorldState:
+	var state: WorldState = WorldState.new()
+	state.tick = SaveCodec.int_of(data, "tick")
+	state.seed = SaveCodec.int_of(data, "seed", 1)
+	# Assigning the seed resets the generator, so restore rng.state afterwards.
+	state.rng.seed = state.seed
+	state.rng.state = SaveCodec.int_of(data, "rng_state")
+	state.last_heartbeat_roll = SaveCodec.int_of(data, "last_heartbeat_roll")
+	state.home_system_id = SaveCodec.int_of(data, "home_system_id")
+	state.systems = _load_registry(data.get("systems", {}), "system")
+	state.lanes = _load_registry(data.get("lanes", {}), "lane")
+	state.planets = _load_registry(data.get("planets", {}), "planet")
+	state.ship_designs = _load_registry(data.get("ship_designs", {}), "design")
+	state.ships = _load_registry(data.get("ships", {}), "ship")
+	state.fleets = _load_registry(data.get("fleets", {}), "fleet")
+	var commands: Array[Command] = []
+	var command_value: Variant = data.get("command_queue", [])
+	if command_value is Array:
+		for item: Variant in command_value:
+			if item is Dictionary:
+				commands.append(Command.from_dict(item as Dictionary))
+	state.command_queue = commands
+	state.next_sequence_number = SaveCodec.int_of(data, "next_sequence_number", 1)
+	state.next_building_id = SaveCodec.int_of(data, "next_building_id", 1)
+	state.next_construction_id = SaveCodec.int_of(data, "next_construction_id", 1)
+	state.next_ship_id = SaveCodec.int_of(data, "next_ship_id", 1)
+	state.next_fleet_id = SaveCodec.int_of(data, "next_fleet_id", 1)
+	state.next_ship_construction_id = SaveCodec.int_of(data, "next_ship_construction_id", 1)
+	var events: Array[SimEvent] = []
+	var event_value: Variant = data.get("event_log", [])
+	if event_value is Array:
+		for item: Variant in event_value:
+			if item is Dictionary:
+				events.append(SimEvent.from_dict(item as Dictionary))
+	state.event_log = events
+	var knowledge: Dictionary = {}
+	var knowledge_value: Variant = data.get("system_knowledge", {})
+	if knowledge_value is Dictionary:
+		var src: Dictionary = knowledge_value
+		for key: Variant in src.keys():
+			knowledge[int(str(key))] = str(src[key])
+	state.system_knowledge = knowledge
+	return state
+
+
+static func _load_registry(value: Variant, kind: String) -> Dictionary:
+	var out: Dictionary = {}
+	if not (value is Dictionary):
+		return out
+	var src: Dictionary = value
+	for key: Variant in src.keys():
+		var item: Variant = src[key]
+		if not (item is Dictionary):
+			continue
+		var entry: Dictionary = item
+		var id: int = int(str(key))
+		match kind:
+			"system":
+				out[id] = StarSystem.from_dict(entry)
+			"lane":
+				out[id] = Lane.from_dict(entry)
+			"planet":
+				out[id] = Planet.from_dict(entry)
+			"design":
+				out[id] = ShipDesign.from_dict(entry)
+			"ship":
+				out[id] = Ship.from_dict(entry)
+			"fleet":
+				out[id] = Fleet.from_dict(entry)
+	return out

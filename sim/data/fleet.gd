@@ -118,3 +118,30 @@ func to_dict() -> Dictionary:
 		"reinforce_target_fleet_id": reinforce_target_fleet_id,
 		"reinforce_status": reinforce_status,
 	}
+
+
+static func from_dict(data: Dictionary) -> Fleet:
+	var fleet: Fleet = Fleet.new()
+	fleet.id = SaveCodec.int_of(data, "id")
+	fleet.name = SaveCodec.str_of(data, "name")
+	fleet.system_id = SaveCodec.int_of(data, "system_id")
+	fleet.ship_ids = SaveCodec.int_array(data.get("ship_ids", []))
+	fleet.in_transit = SaveCodec.bool_of(data, "in_transit")
+	fleet.destination_system_id = SaveCodec.int_of(data, "destination_system_id", -1)
+	fleet.lane_id = SaveCodec.int_of(data, "lane_id", -1)
+	fleet.arrival_tick = SaveCodec.int_of(data, "arrival_tick", -1)
+	fleet.final_destination_system_id = SaveCodec.int_of(data, "final_destination_system_id", -1)
+	fleet.remaining_route = SaveCodec.dict_array(data.get("remaining_route", []))
+	fleet.auto_haul = SaveCodec.bool_of(data, "auto_haul")
+	fleet.cargo = SaveCodec.int_values(data.get("cargo", {}))
+	var job: Variant = SaveCodec.normalize(data.get("haul_job", {}))
+	fleet.haul_job = job as Dictionary if job is Dictionary else {}
+	fleet.last_haul_decision = SaveCodec.str_of(data, "last_haul_decision")
+	fleet.survey_ticks_remaining = SaveCodec.int_of(data, "survey_ticks_remaining")
+	fleet.idle_ticks = SaveCodec.int_of(data, "idle_ticks")
+	fleet.stuck_reason = SaveCodec.str_of(data, "stuck_reason")
+	fleet.target_composition = SaveCodec.int_values(data.get("target_composition", {}))
+	fleet.auto_reinforce = SaveCodec.bool_of(data, "auto_reinforce")
+	fleet.reinforce_target_fleet_id = SaveCodec.int_of(data, "reinforce_target_fleet_id", -1)
+	fleet.reinforce_status = SaveCodec.str_of(data, "reinforce_status")
+	return fleet

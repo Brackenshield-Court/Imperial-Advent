@@ -265,6 +265,12 @@ func step() -> Array[SimEvent]:
 					if moved.survey_ticks_remaining > 0:
 						ExplorationSystem.cancel_survey(moved, _surveying_fleet_ids)
 		tick_events.append(cmd_event)
+		if cmd_event != null and cmd_event.event_type == SimEvent.TYPE_FLEETS_MERGED:
+			var merged: Fleet = state.fleets.get(int(cmd_event.data.get("target_fleet_id", -1))) as Fleet
+			if merged != null:
+				var note: SimEvent = ReinforcementSystem.over_template_note(state, merged)
+				if note != null:
+					tick_events.append(note)
 
 	# Phase 2: Movement resolution (visits only active moving fleets)
 	var movement_events: Array[SimEvent] = MovementSystem.step(state, _active_fleet_ids, _idle_fleet_ids)

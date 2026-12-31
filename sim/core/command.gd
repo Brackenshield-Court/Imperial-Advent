@@ -333,3 +333,14 @@ func to_dict() -> Dictionary:
 		"command_type": command_type,
 		"payload": payload.duplicate(true),
 	}
+
+
+static func from_dict(data: Dictionary) -> Command:
+	var payload_value: Variant = SaveCodec.normalize(data.get("payload", {}))
+	var payload: Dictionary = payload_value as Dictionary if payload_value is Dictionary else {}
+	return Command.new(
+		SaveCodec.int_of(data, "target_tick"),
+		SaveCodec.int_of(data, "sequence_number"),
+		SaveCodec.str_of(data, "command_type"),
+		payload
+	)

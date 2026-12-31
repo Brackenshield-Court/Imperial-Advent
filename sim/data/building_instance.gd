@@ -39,3 +39,20 @@ func to_dict() -> Dictionary:
 		"slipways": slipways,
 		"max_hull_scale": max_hull_scale,
 	}
+
+
+static func from_dict(data: Dictionary) -> BuildingInstance:
+	var building: BuildingInstance = BuildingInstance.new()
+	building.id = SaveCodec.int_of(data, "id")
+	building.building_id = SaveCodec.str_of(data, "building_id")
+	building.slot_type = SaveCodec.str_of(data, "slot_type")
+	building.active = SaveCodec.bool_of(data, "active", true)
+	building.stalled_reason = SaveCodec.str_of(data, "stalled_reason")
+	building.recipe_id = SaveCodec.str_of(data, "recipe_id")
+	building.production_progress = SaveCodec.int_of(data, "production_progress")
+	building.inputs_reserved = SaveCodec.bool_of(data, "inputs_reserved")
+	building.paused = SaveCodec.bool_of(data, "paused")
+	building.recipe_started_tick = SaveCodec.int_of(data, "recipe_started_tick", -1)
+	building.slipways = SaveCodec.int_of(data, "slipways", 1)
+	building.max_hull_scale = SaveCodec.int_of(data, "max_hull_scale", 2)
+	return building

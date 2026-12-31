@@ -32,3 +32,14 @@ func to_dict() -> Dictionary:
 		"veterancy_xp": veterancy_xp,
 		"fuel": fuel,
 	}
+
+
+static func from_dict(data: Dictionary) -> Ship:
+	var ship: Ship = Ship.new()
+	ship.id = SaveCodec.int_of(data, "id")
+	ship.name = SaveCodec.str_of(data, "name")
+	ship.design_id = SaveCodec.int_of(data, "design_id")
+	ship.current_hull = SaveCodec.float_of(data, "current_hull", 100.0)
+	ship.veterancy_xp = SaveCodec.int_of(data, "veterancy_xp")
+	ship.fuel = SaveCodec.int_of(data, "fuel")
+	return ship

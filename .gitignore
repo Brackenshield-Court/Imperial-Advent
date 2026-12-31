@@ -17,3 +17,7 @@ Thumbs.db
 
 # Godot UID sidecars generated for test scripts
 tests/*.gd.uid
+
+# Save files are written under user://, never into the repository
+saves/
+*.save.json

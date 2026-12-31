@@ -199,3 +199,45 @@ func to_dict() -> Dictionary:
 		"custom_planetary_slots": custom_planetary_slots,
 		"custom_orbital_slots": custom_orbital_slots,
 	}
+
+
+static func from_dict(data: Dictionary) -> Planet:
+	var planet: Planet = Planet.new()
+	planet.id = SaveCodec.int_of(data, "id")
+	planet.name = SaveCodec.str_of(data, "name")
+	planet.system_id = SaveCodec.int_of(data, "system_id")
+	planet.orbit_index = SaveCodec.int_of(data, "orbit_index")
+	planet.size = SaveCodec.int_of(data, "size", 1)
+	# The planet_type setter refreshes default slots, so restore slot data afterwards.
+	planet.planet_type = SaveCodec.str_of(data, "planet_type")
+	planet.custom_planetary_slots = SaveCodec.bool_of(data, "custom_planetary_slots")
+	planet.custom_orbital_slots = SaveCodec.bool_of(data, "custom_orbital_slots")
+	planet.planetary_slots = SaveCodec.int_of(data, "planetary_slots")
+	planet.orbital_slots = SaveCodec.int_of(data, "orbital_slots")
+	planet.deposits = SaveCodec.int_values(data.get("deposits", {}))
+	planet.owner_id = SaveCodec.int_of(data, "owner_id")
+	planet.settlement_type = SaveCodec.str_of(data, "settlement_type")
+	planet.stockpile = SaveCodec.int_values(data.get("stockpile", {}))
+	planet.stock_targets = SaveCodec.int_values(data.get("stock_targets", {}))
+	planet.stock_keep = SaveCodec.int_values(data.get("stock_keep", {}))
+	planet.refuel_reserve = SaveCodec.int_of(data, "refuel_reserve")
+	planet.stock_priorities = SaveCodec.int_values(data.get("stock_priorities", {}))
+	planet.stock_max_jumps = SaveCodec.int_values(data.get("stock_max_jumps", {}))
+	var buildings_value: Variant = data.get("buildings", [])
+	if buildings_value is Array:
+		for item: Variant in buildings_value:
+			if item is Dictionary:
+				planet.buildings.append(BuildingInstance.from_dict(item as Dictionary))
+	var construction_value: Variant = data.get("construction_queue", [])
+	if construction_value is Array:
+		for item: Variant in construction_value:
+			if item is Dictionary:
+				planet.construction_queue.append(ConstructionItem.from_dict(item as Dictionary))
+	var ships_value: Variant = data.get("ship_queue", [])
+	if ships_value is Array:
+		for item: Variant in ships_value:
+			if item is Dictionary:
+				planet.ship_queue.append(ShipConstructionItem.from_dict(item as Dictionary))
+	planet.energy_produced = SaveCodec.int_of(data, "energy_produced")
+	planet.energy_consumed = SaveCodec.int_of(data, "energy_consumed")
+	return planet

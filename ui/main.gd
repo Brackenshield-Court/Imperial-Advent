@@ -44,6 +44,10 @@ var _reveal_toggle: CheckButton
 var _pause_button: Button
 var _speed_buttons: Dictionary = {}
 var _view_buttons: Dictionary = {}
+var _save_message: Label
+var _save_list: ItemList
+const QUICKSAVE_PATH: String = "user://saves/quicksave.json"
+const SAVE_DIR: String = "user://saves"
 
 
 func _ready() -> void:
@@ -270,6 +274,32 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	_breadcrumb_label = Label.new()
 	_breadcrumb_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row2.add_child(_breadcrumb_label)
+
+	var row3: HBoxContainer = HBoxContainer.new()
+	row3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_vbox.add_child(row3)
+
+	var save_btn: Button = Button.new()
+	save_btn.text = "Save"
+	save_btn.pressed.connect(quick_save)
+	row3.add_child(save_btn)
+
+	var load_btn: Button = Button.new()
+	load_btn.text = "Load"
+	load_btn.pressed.connect(quick_load)
+	row3.add_child(load_btn)
+
+	_save_list = ItemList.new()
+	_save_list.name = "SaveFileList"
+	_save_list.custom_minimum_size = Vector2(220, 48)
+	_save_list.item_selected.connect(_on_save_file_selected)
+	row3.add_child(_save_list)
+
+	_save_message = Label.new()
+	_save_message.name = "SaveLoadMessage"
+	_save_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row3.add_child(_save_message)
+	_refresh_save_list()
 
 
 ## Read-only visibility projection from sim/ empire knowledge.
@@ -516,3 +546,71 @@ func _update_breadcrumb() -> void:
 	if active_view == "logistics":
 		parts = ["Logistics Status Board"]
 	_breadcrumb_label.text = "  |  " + " > ".join(parts)
+
+
+func quick_save() -> void:
+	if state == null:
+		return
+	var err: Error = SaveSystem.save_to_file(state, QUICKSAVE_PATH)
+	if err != OK:
+		_save_message.text = "Save failed."
+		return
+	_save_message.text = "Saved tick %d." % state.tick
+	_refresh_save_list()
+
+
+func quick_load() -> void:
+	_load_save_path(QUICKSAVE_PATH)
+
+
+func _on_save_file_selected(index: int) -> void:
+	if _save_list == null or index < 0 or index >= _save_list.item_count:
+		return
+	_load_save_path(SAVE_DIR.path_join(_save_list.get_item_text(index)))
+
+
+func _load_save_path(path: String) -> void:
+	var result: Dictionary = SaveSystem.load_from_file(path)
+	if not bool(result.get("ok", false)):
+		_save_message.text = str(result.get("error", "Load failed."))
+		return
+	var loaded: WorldState = result.get("state") as WorldState
+	if loaded == null:
+		_save_message.text = "Load failed."
+		return
+	state = loaded
+	engine.set_state(loaded)
+	if not state.systems.has(selected_system_id):
+		selected_system_id = state.home_system_id
+	if not state.planets.has(selected_planet_id):
+		selected_planet_id = -1
+		if state.systems.has(selected_system_id):
+			var home_sys: StarSystem = state.systems[selected_system_id]
+			if not home_sys.planet_ids.is_empty():
+				selected_planet_id = home_sys.planet_ids[0]
+	if not state.fleets.has(selected_fleet_id):
+		selected_fleet_id = -1
+	_tick_accumulator = 0.0
+	_save_message.text = "Loaded tick %d." % state.tick
+	_refresh_save_list()
+	_refresh_ui()
+
+
+func _refresh_save_list() -> void:
+	if _save_list == null:
+		return
+	_save_list.clear()
+	var dir: DirAccess = DirAccess.open(SAVE_DIR)
+	if dir == null:
+		return
+	var names: Array[String] = []
+	dir.list_dir_begin()
+	var entry: String = dir.get_next()
+	while entry != "":
+		if not dir.current_is_dir() and entry.ends_with(".json"):
+			names.append(entry)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	names.sort()
+	for name: String in names:
+		_save_list.add_item(name)
