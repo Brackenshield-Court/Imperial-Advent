@@ -632,6 +632,16 @@ func _test_over_template() -> void:
 			notes += 1
 	_check(state.fleets.has(201) and (state.fleets[201] as Fleet).ship_ids.size() == 2, "Merge combines the fleets")
 	_check(notes == 1, "A merge over the template count emits one FleetOverTemplate note, got %d" % notes)
+	var merged_index: int = -1
+	var note_index: int = -1
+	for i: int in state.event_log.size():
+		if state.event_log[i].event_type == "FleetsMerged":
+			merged_index = i
+		elif state.event_log[i].event_type == "FleetOverTemplate":
+			note_index = i
+	_check(merged_index >= 0 and note_index == merged_index + 1, "FleetOverTemplate immediately follows FleetsMerged (merged %d, note %d)" % [merged_index, note_index])
+	if note_index >= 0:
+		_check(str(state.event_log[note_index].data.get("class_id", "")) == "TEST-scout", "FleetOverTemplate names the class over its template count")
 
 	var under: WorldState = NewGameSetup.create_default_game(1, 30)
 	NewGameSetup.register_test_ship_classes(under)
