@@ -458,6 +458,7 @@ func _build_logistics_controls() -> void:
 	_manual_amount.step = 1
 	_manual_amount.value = 1
 	_manual_amount.prefix = "Amount"
+	_manual_amount.custom_minimum_size.x = 120
 	row.add_child(_manual_amount)
 
 	var buttons: HBoxContainer = HBoxContainer.new()
@@ -673,6 +674,7 @@ func _build_reinforcement_controls() -> void:
 	_template_count.max_value = 100
 	_template_count.step = 1
 	_template_count.prefix = "Target"
+	_template_count.custom_minimum_size.x = 120
 	row.add_child(_template_count)
 	_template_button = Button.new()
 	_template_button.name = "SetFleetTemplateButton"

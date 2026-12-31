@@ -33,6 +33,7 @@ func _init() -> void:
 	top_row.add_child(_header_label)
 
 	_orbit = OrbitDiagram.new()
+	_orbit.planet_clicked.connect(func(planet_id: int) -> void: open_planet_requested.emit(planet_id))
 	add_child(_orbit)
 	_fleet_chips = HBoxContainer.new()
 	_fleet_chips.name = "FleetChips"
@@ -194,6 +195,8 @@ var _fleet_chips: HBoxContainer
 
 
 class OrbitDiagram extends Control:
+	signal planet_clicked(planet_id: int)
+
 	var planets: Array[Dictionary] = []
 	var star_name: String = ""
 
@@ -207,12 +210,8 @@ class OrbitDiagram extends Control:
 		var center: Vector2 = size * 0.5
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.08))
 		draw_circle(center, 12.0, Color(1.0, 0.85, 0.35))
-		var max_orbit: int = 1
 		for p: Dictionary in planets:
-			max_orbit = maxi(max_orbit, int(p["orbit"]))
-		var max_r: float = maxf(20.0, minf(size.x, size.y) * 0.5 - 18.0)
-		for p: Dictionary in planets:
-			var radius: float = 24.0 + (max_r - 24.0) * float(int(p["orbit"])) / float(max_orbit)
+			var radius: float = _orbit_radius(p)
 			var color: Color = p["color"]
 			if str(p["type"]) == "asteroid_belt":
 				var steps: int = 48
@@ -221,8 +220,7 @@ class OrbitDiagram extends Control:
 						draw_arc(center, radius, TAU * float(i) / steps, TAU * float(i + 1) / steps, 4, color, 2.0)
 			else:
 				draw_arc(center, radius, 0.0, TAU, 64, Color(0.25, 0.3, 0.42), 1.0)
-			var angle: float = -PI * 0.5 + float(int(p["orbit"])) * 0.9
-			var pos: Vector2 = center + Vector2(cos(angle), sin(angle)) * radius
+			var pos: Vector2 = _planet_position(p)
 			var pr: float = float(p["radius"])
 			draw_circle(pos, pr, color)
 			var badge: String = str(p["badge"])
@@ -231,6 +229,52 @@ class OrbitDiagram extends Control:
 			if bool(p["shipyard"]):
 				draw_rect(Rect2(pos + Vector2(-pr - 6, pr), Vector2(5, 5)), Color(0.3, 0.72, 0.95))
 			draw_string(get_theme_default_font(), pos + Vector2(pr + 3, 4), str(p["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.86, 0.89, 0.94))
+
+
+	func _orbit_radius(p: Dictionary) -> float:
+		var max_orbit: int = 1
+		for other: Dictionary in planets:
+			max_orbit = maxi(max_orbit, int(other["orbit"]))
+		var max_r: float = maxf(20.0, minf(size.x, size.y) * 0.5 - 18.0)
+		return 24.0 + (max_r - 24.0) * float(int(p["orbit"])) / float(max_orbit)
+
+
+	func _planet_position(p: Dictionary) -> Vector2:
+		var angle: float = -PI * 0.5 + float(int(p["orbit"])) * 0.9
+		return size * 0.5 + Vector2(cos(angle), sin(angle)) * _orbit_radius(p)
+
+
+	func planet_screen_position(planet_id: int) -> Vector2:
+		for p: Dictionary in planets:
+			if int(p["id"]) == planet_id:
+				return _planet_position(p)
+		return Vector2(-1, -1)
+
+
+	## Returns the planet under a point, or -1. The hit area is the drawn disc plus a small margin.
+	func planet_at(point: Vector2) -> int:
+		var best: int = -1
+		var best_distance: float = INF
+		for p: Dictionary in planets:
+			var distance: float = point.distance_to(_planet_position(p))
+			if distance <= maxf(float(p["radius"]) + 4.0, 10.0) and distance < best_distance:
+				best = int(p["id"])
+				best_distance = distance
+		return best
+
+
+	func click_at(point: Vector2) -> void:
+		var planet_id: int = planet_at(point)
+		if planet_id != -1:
+			planet_clicked.emit(planet_id)
+
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			var mouse: InputEventMouseButton = event
+			if mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
+				click_at(mouse.position)
+				accept_event()
 
 
 static func planet_color(planet_type: String) -> Color:
@@ -284,3 +328,4 @@ func build_orbit_diagram(state: WorldState, system_id: int, _visible_system_set:
 			"shipyard": shipyard,
 		})
 	return {"planets": out}
+

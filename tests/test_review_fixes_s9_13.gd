@@ -320,7 +320,8 @@ func _test_ui() -> void:
 	var inline_save: bool = false
 	for node: Node in _main.find_children("*", "Button", true, false):
 		var b: Button = node as Button
-		if (b.text == "Save" or b.text == "Load") and not (b is MenuButton) and b.is_visible_in_tree():
+		# The fleet panel's cargo "Load" button is unrelated to save files.
+		if (b.text == "Save" or b.text == "Load") and not (b is MenuButton) and b.is_visible_in_tree() and not str(b.get_path()).contains("FleetPanel"):
 			inline_save = true
 	_check(not inline_save, "Old inline Save/Load buttons are removed")
 	_check(_main.find_child("SaveFileList", true, false) == null or not (_main.find_child("SaveFileList", true, false) as Control).is_visible_in_tree(), "Old inline save list is removed")
@@ -383,6 +384,8 @@ func _test_ui() -> void:
 		_check(charts.size_flags_vertical != Control.SIZE_EXPAND_FILL, "ChartsView keeps its content height so the scroll container can scroll")
 
 	# D2
+	for _i: int in 12:
+		_main.call("step_single_tick")
 	_main.call("show_charts_view")
 	var legend: Node = charts.find_child("ChartLegend", true, false) if charts != null else null
 	var swatches: int = charts.find_children("LegendSwatch_*", "ColorRect", true, false).size() if charts != null else 0

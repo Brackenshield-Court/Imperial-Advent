@@ -313,31 +313,12 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	_breadcrumb_label.visible = false
 	breadcrumb_bar.add_child(_breadcrumb_label)
 
-	var row3: HBoxContainer = HBoxContainer.new()
-	row3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar_vbox.add_child(row3)
-
-	var save_btn: Button = Button.new()
-	save_btn.text = "Save"
-	save_btn.pressed.connect(quick_save)
-	row3.add_child(save_btn)
-
-	var load_btn: Button = Button.new()
-	load_btn.text = "Load"
-	load_btn.pressed.connect(quick_load)
-	row3.add_child(load_btn)
-
-	_save_list = ItemList.new()
-	_save_list.name = "SaveFileList"
-	_save_list.custom_minimum_size = Vector2(220, 48)
-	_save_list.item_selected.connect(_on_save_file_selected)
-	row3.add_child(_save_list)
-
+	# The inline Save/Load bar is gone. The Game menu, F5 and F9 handle saves.
+	# A hidden status label keeps the last save/load message available to tests.
 	_save_message = Label.new()
 	_save_message.name = "SaveLoadMessage"
-	_save_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row3.add_child(_save_message)
-	_refresh_save_list()
+	_save_message.visible = false
+	bar_vbox.add_child(_save_message)
 
 
 ## Read-only visibility projection from sim/ empire knowledge.
@@ -424,6 +405,7 @@ func step_single_tick() -> void:
 
 func _consume_events(events: Array) -> void:
 	if history != null:
+		history.bind_engine(engine)
 		history.sample(state, debug_reveal_all)
 	if toast_strip != null:
 		toast_strip.push_events(events, state, debug_reveal_all)
@@ -459,10 +441,12 @@ func open_planet(planet_id: int) -> void:
 	if not debug_reveal_all and not _can_view_planet(planet_id):
 		_refresh_ui()
 		return
-	if state.planets.has(planet_id):
-		selected_planet_id = planet_id
-		var planet: Planet = state.planets[planet_id]
-		selected_system_id = planet.system_id
+	if not state.planets.has(planet_id):
+		_refresh_ui()
+		return
+	selected_planet_id = planet_id
+	var planet: Planet = state.planets[planet_id]
+	selected_system_id = planet.system_id
 	active_view = "planet"
 	_refresh_ui()
 
@@ -578,7 +562,7 @@ func _refresh_ui() -> void:
 	elif active_view == "ship_classes":
 		ship_classes_view.refresh(state)
 	elif active_view == "logistics":
-		logistics_board_view.refresh(state, engine)
+		logistics_board_view.refresh(state, engine, debug_reveal_all)
 
 	fleet_panel.refresh(state, engine, visible_ids, selected_fleet_id, paused, debug_reveal_all)
 	event_log_panel.refresh(state, debug_reveal_all)
@@ -696,11 +680,12 @@ func _build_menu_bar(parent: VBoxContainer) -> void:
 	var game: PopupMenu = _menu_game.get_popup()
 	game.add_item("New Game", 0)
 	game.add_item("Save", 1)
-	game.add_item("Quit", 3)
 	var load_menu: PopupMenu = PopupMenu.new()
 	load_menu.name = "LoadMenu"
 	game.add_child(load_menu)
 	game.add_submenu_item("Load", "LoadMenu", 2)
+	game.add_separator()
+	game.add_item("Quit", 3)
 	load_menu.id_pressed.connect(func(id: int) -> void:
 		_load_save_path(SAVE_DIR.path_join(load_menu.get_item_text(id)))
 	)

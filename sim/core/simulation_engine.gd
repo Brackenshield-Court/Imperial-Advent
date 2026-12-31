@@ -252,6 +252,10 @@ func step() -> Array[SimEvent]:
 				state, cmd, _active_planet_ids, _owned_planet_ids,
 				_active_fleet_ids, _idle_fleet_ids, _auto_hauler_fleet_ids, _surveying_fleet_ids
 			)
+			var colonize_fleet: Variant = cmd.payload.get("fleet_id", null)
+			if (colonize_fleet is int or colonize_fleet is float) and not state.fleets.has(int(colonize_fleet)):
+				_auto_reinforce_fleet_ids.erase(int(colonize_fleet))
+				_reinforcing_fleet_ids.erase(int(colonize_fleet))
 		elif cmd.command_type == Command.TYPE_SURVEY_SYSTEM:
 			cmd_event = ExplorationSystem.apply_survey_system(state, cmd, _surveying_fleet_ids)
 		elif HaulingSystem.is_hauling_command(cmd.command_type):

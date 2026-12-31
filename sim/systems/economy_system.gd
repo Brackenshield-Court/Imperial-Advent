@@ -536,8 +536,9 @@ func _step_shipyard(
 	if yards.is_empty():
 		return
 	yards.sort_custom(func(a: BuildingInstance, b: BuildingInstance) -> bool:
+		# Smallest capable yard first, so larger yards stay free for larger hulls.
 		if a.max_hull_scale != b.max_hull_scale:
-			return a.max_hull_scale > b.max_hull_scale
+			return a.max_hull_scale < b.max_hull_scale
 		return a.id < b.id
 	)
 

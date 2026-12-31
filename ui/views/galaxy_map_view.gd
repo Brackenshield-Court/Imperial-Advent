@@ -376,7 +376,12 @@ func _build_dynamic() -> Dictionary:
 			if not from_visible and not to_visible:
 				continue
 			# The departure tick is not stored, so in-transit fleets sit at the lane midpoint.
-			pos = ((_world[fleet.system_id] as Vector2) + (_world[fleet.destination_system_id] as Vector2)) * 0.5
+			if from_visible and to_visible:
+				pos = ((_world[fleet.system_id] as Vector2) + (_world[fleet.destination_system_id] as Vector2)) * 0.5
+			else:
+				# One end is unknown: stay on the visible end so the midpoint does not
+				# reveal the unknown system's direction and distance.
+				pos = _world[fleet.system_id] if from_visible else _world[fleet.destination_system_id]
 			anchor = fleet.system_id if from_visible else fleet.destination_system_id
 		else:
 			if not _visible.has(fleet.system_id) or not _world.has(fleet.system_id):

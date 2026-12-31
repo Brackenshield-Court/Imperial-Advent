@@ -43,6 +43,10 @@ static func deserialize(text: String) -> Dictionary:
 	if not (version_value is int or version_value is float):
 		return _fail("Save file is missing a schema version.")
 	var version: int = int(version_value)
+	if version_value is float and not is_equal_approx(version_value, float(version)):
+		return _fail("Save file has an invalid schema version.")
+	if version < 1:
+		return _fail("Save file has an invalid schema version.")
 	if version > CURRENT_SCHEMA_VERSION:
 		return _fail("Save file was written by a newer version of the game.")
 	if version < CURRENT_SCHEMA_VERSION:
@@ -50,6 +54,11 @@ static func deserialize(text: String) -> Dictionary:
 	if not (envelope.get("world") is Dictionary):
 		return _fail("Save file is missing world data.")
 	var world: Dictionary = envelope["world"]
+	for required: String in ["tick", "systems", "planets"]:
+		if not world.has(required):
+			return _fail("Save file world data is missing %s." % required)
+	if not (world["systems"] is Dictionary) or not (world["planets"] is Dictionary):
+		return _fail("Save file world data is damaged.")
 	var state: WorldState = WorldState.from_dict(world)
 	return {"ok": true, "state": state, "error": ""}
 
@@ -66,12 +75,24 @@ static func save_to_file(state: WorldState, path: String) -> Error:
 		var made: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
 		if made != OK and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
 			return made
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	# Write a temp file beside the slot, then rename it over the slot, so a failed
+	# or partial write never damages the existing save.
+	var temp_path: String = path + ".tmp"
+	var file: FileAccess = FileAccess.open(temp_path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
 	file.store_string(serialize(state))
+	var write_error: Error = file.get_error()
 	file.close()
-	return OK
+	if write_error != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+		return write_error
+	var renamed: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(temp_path), ProjectSettings.globalize_path(path)
+	)
+	if renamed != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
+	return renamed
 
 
 static func load_from_file(path: String) -> Dictionary:

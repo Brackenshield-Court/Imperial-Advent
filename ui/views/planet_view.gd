@@ -88,12 +88,19 @@ func _init() -> void:
 
 	_overview_label = _add_text_label()
 	_settlement_label = _add_text_label()
+	# These legacy text lines repeat figures already shown in the header card,
+	# energy bar, and stockpile table. They stay in the tree (hidden) so older
+	# tests that read their text keep working.
+	_overview_label.visible = false
+	_settlement_label.visible = false
 	_build_colonize_controls()
 
 	var stock_title: Label = Label.new()
 	stock_title.text = "Stockpile"
+	stock_title.visible = false
 	add_child(stock_title)
 	_stockpile_label = _add_text_label()
+	_stockpile_label.visible = false
 
 	var buildings_title: Label = Label.new()
 	buildings_title.text = "Buildings"
@@ -672,9 +679,19 @@ func _on_back_pressed() -> void:
 
 func _build_shipyard_controls() -> void:
 	_ship_class_defs = ContentLoader.load_ship_classes()
+	_shipyard_card = PanelContainer.new()
+	_shipyard_card.name = "ShipyardCard"
+	var card_style: StyleBoxFlat = StyleBoxFlat.new()
+	card_style.bg_color = Color(0.09, 0.11, 0.16)
+	card_style.border_color = Color(0.3, 0.72, 0.95)
+	card_style.set_border_width_all(1)
+	card_style.set_corner_radius_all(6)
+	card_style.set_content_margin_all(8)
+	_shipyard_card.add_theme_stylebox_override("panel", card_style)
+	add_child(_shipyard_card)
 	_shipyard_box = VBoxContainer.new()
 	_shipyard_box.name = "ShipyardControls"
-	add_child(_shipyard_box)
+	_shipyard_card.add_child(_shipyard_box)
 
 	var title: Label = Label.new()
 	title.text = "Shipyard Queue"
@@ -684,6 +701,9 @@ func _build_shipyard_controls() -> void:
 	_shipyard_queue_label.name = "ShipyardQueueLabel"
 	_shipyard_queue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_shipyard_box.add_child(_shipyard_queue_label)
+	_shipyard_progress = VBoxContainer.new()
+	_shipyard_progress.name = "ShipyardProgress"
+	_shipyard_box.add_child(_shipyard_progress)
 
 	var caption: Label = Label.new()
 	caption.text = "Queue Ship"
@@ -716,8 +736,11 @@ func _refresh_shipyard_controls(state: WorldState, planet: Planet) -> void:
 			if building.active and building.stalled_reason.is_empty():
 				powered_shipyard = true
 	_shipyard_box.visible = planet.owner_id == 1 and has_shipyard
+	if _shipyard_card != null:
+		_shipyard_card.visible = _shipyard_box.visible
 	if not _shipyard_box.visible:
 		return
+	_refresh_shipyard_progress(planet)
 
 	var lines: Array[String] = []
 	for i: int in planet.ship_queue.size():
@@ -1211,3 +1234,24 @@ func _refresh_sparklines(planet: Planet) -> void:
 			spark += bars[clampi(int(float(v) / float(hi) * 7.0), 0, 7)]
 		lines.append("%s %s" % [str(raw), spark])
 	_spark_label.text = "\n".join(lines)
+
+
+var _shipyard_card: PanelContainer
+var _shipyard_progress: VBoxContainer
+
+
+func _refresh_shipyard_progress(planet: Planet) -> void:
+	if _shipyard_progress == null:
+		return
+	for child: Node in _shipyard_progress.get_children():
+		_shipyard_progress.remove_child(child)
+		child.queue_free()
+	for item: ShipConstructionItem in planet.ship_queue:
+		var bar: ProgressBar = ProgressBar.new()
+		bar.name = "ShipyardProgress_%d" % item.id
+		bar.max_value = maxf(1.0, float(item.total_ticks))
+		bar.value = float(item.total_ticks - item.ticks_remaining)
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(0, 10)
+		bar.tooltip_text = "%s: %d/%d ticks remaining" % [item.ship_class_id, item.ticks_remaining, item.total_ticks]
+		_shipyard_progress.add_child(bar)
