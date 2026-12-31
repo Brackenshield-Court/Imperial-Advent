@@ -2,6 +2,10 @@
 
 The `.github/workflows/release.yml` workflow builds Linux x86_64 (targeting Fedora 44) and Windows x86_64 releases with Godot 4.4.1-stable. It runs only when a `v*` tag is pushed or when it is started manually. Branch pushes and pull requests do not start it.
 
+## Who starts releases
+
+This workflow is meant to be started only by the repository owner, by pushing a `v*` tag or by dispatching it manually. A run started by any other account is not covered by that authorization. The repository owner should add an active tag ruleset for `v*` that restricts creating, moving, and deleting these tags, and configure its bypass permissions so that only the repository owner can bypass it. The `main` branch should likewise be protected so that only reviewed changes reach it.
+
 ## Cut a release
 
 Merge the changes into `main`, update the local checkout, and make sure the tests pass:
@@ -20,12 +24,20 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 
 Replace `vX.Y.Z` with the version, for example `v0.1.0`. Use `v` followed by letters, digits, dots, underscores, or hyphens. A tag containing a hyphen, such as `v0.2.0-rc.1`, creates a prerelease.
 
-To run the workflow manually, open **Actions**, select **Build and Publish Game Release**, choose **Run workflow**, and enter the tag. The workflow must be on the default branch for GitHub to show the manual run option. Manual runs also publish a GitHub Release.
+To run the workflow manually, open **Actions**, select **Build and Publish Game Release**, choose **Run workflow**, select the `main` branch, and enter the tag. The workflow must be on the default branch for GitHub to show the manual run option. Manual runs started from any other branch or tag fail. Manual runs also publish a GitHub Release.
 
-- If the entered tag already exists, the workflow builds that tag, regardless of the branch selected for the manual run.
-- If the entered tag does not exist, the workflow builds the selected branch or tag and creates the new tag at the built commit when it publishes the release.
+- If the entered tag already exists, the workflow builds that tag.
+- If the entered tag does not exist, the workflow builds the `main` commit from which the run started and creates the new tag at the built commit when it publishes the release.
 
-If a release for the tag already exists, the workflow replaces its matching assets and leaves its title and notes unchanged. Rebuilding can produce different checksums. Avoid re-releasing a published version when possible; use a new version for fixes.
+Every release, whether started manually or by pushing a tag, must build a commit that is reachable from `origin/main`. The workflow fetches full history and checks this with `git merge-base --is-ancestor`. The publish job checks it again before publishing, and also confirms that an existing tag still points to the commit that was built.
+
+If a release for the tag already exists, the workflow fails by default. To replace its matching assets, start a manual run from `main` and enable **overwrite**, which defaults to false. A run started by pushing a tag never replaces an existing release. Overwriting leaves the release title and notes unchanged. It is not atomic: if an upload fails partway, the release can contain a mix of old and new files, and `SHA256SUMS.txt` may not match. Rebuilding can produce different checksums. Avoid re-releasing a published version when possible; use a new version for fixes.
+
+The workflow has three jobs:
+
+1. **build** runs the tests, exports, and packages the game. It has only `contents: read` and stores the files as a workflow artifact.
+2. **attest** downloads and verifies those files and creates a signed build provenance attestation for the two archives. Only this job has `id-token: write` and `attestations: write`.
+3. **publish** runs after both jobs succeed, downloads the files again, and verifies `SHA256SUMS.txt`. It is the only job with `contents: write`, and it publishes the GitHub Release.
 
 ## Release files
 
@@ -39,7 +51,7 @@ Each archive stores its files in a directory named after the archive. Keep the e
 
 The export presets are in `export_presets.cfg`. Both include the JSON files in `content/` and exclude `tests/`, `tools/`, `docs/`, and `.github/`.
 
-Before downloading a release, download both archives and `SHA256SUMS.txt` into the same directory and run:
+To verify a release, download both archives and `SHA256SUMS.txt` into the same directory and run:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
@@ -50,6 +62,20 @@ If only one archive was downloaded, compare its `sha256sum` output with the matc
 ```powershell
 Get-FileHash .\ImperialAdvent-vX.Y.Z-windows-x86_64.zip -Algorithm SHA256
 ```
+
+The two archives also have signed build provenance attestations. With the GitHub CLI, verify each downloaded archive:
+
+```bash
+gh attestation verify ImperialAdvent-vX.Y.Z-linux-x86_64.tar.gz \
+  --repo Brackenshield-Court/Imperial-Advent \
+  --signer-workflow Brackenshield-Court/Imperial-Advent/.github/workflows/release.yml
+
+gh attestation verify ImperialAdvent-vX.Y.Z-windows-x86_64.zip \
+  --repo Brackenshield-Court/Imperial-Advent \
+  --signer-workflow Brackenshield-Court/Imperial-Advent/.github/workflows/release.yml
+```
+
+The attestation records the ref and commit that started the workflow. For a tag push, this is the pushed tag. For a manual run, this is `main`. If a manual run builds an older existing tag, the attestation therefore names the `main` commit used to start the workflow, not necessarily the tagged commit that was built. The build job's summary shows the commit that was built, and the Git tag identifies the released source. `SHA256SUMS.txt` itself is not attested; verify the archives directly. Attestations confirm where a file was built; they do not code-sign the Windows executable.
 
 ## Run on Fedora 44
 
@@ -89,9 +115,14 @@ The checksums come from [SHA512-SUMS.txt](https://github.com/godotengine/godot/r
 | --- | --- | --- | --- |
 | `actions/checkout` | v4.4.0 | `11d5960a326750d5838078e36cf38b85af677262` | https://github.com/actions/checkout/tree/11d5960a326750d5838078e36cf38b85af677262 |
 | `actions/upload-artifact` | v4.6.2 | `ea165f8d65b6e75b540449e92b4886f43607fa02` | https://github.com/actions/upload-artifact/tree/ea165f8d65b6e75b540449e92b4886f43607fa02 |
+| `actions/download-artifact` | v4.3.0 | `d3f86a106a0bac45b974a628896c90dbdf5c8093` | https://github.com/actions/download-artifact/tree/d3f86a106a0bac45b974a628896c90dbdf5c8093 |
+| `actions/attest-build-provenance` | v4.2.2 | `4d101475d8b20a2381f78447822ac1eab6504dd8` | https://github.com/actions/attest-build-provenance/tree/4d101475d8b20a2381f78447822ac1eab6504dd8 |
+| `actions/attest` (called by `actions/attest-build-provenance`) | v4.2.1 | `508db95dd578ae2727ebd6217d5ba78e4fbda05d` | https://github.com/actions/attest/tree/508db95dd578ae2727ebd6217d5ba78e4fbda05d |
+
+Each action version tag was resolved to its commit through the GitHub API. GitHub reports valid signatures on the pinned commits of `actions/download-artifact`, `actions/attest-build-provenance`, and the nested `actions/attest`. Attestations are stored through GitHub's attestations service. For this public repository, signing uses the public Sigstore service, which records the attestation in a public transparency log. No separate signing key is stored in the repository.
 
 ### Other runner software
 
-The workflow runs on GitHub-hosted `ubuntu-24.04`. It uses preinstalled tools: Bash, Git, curl, coreutils, unzip, tar, grep, awk, Python 3 (standard library), and GitHub CLI. Their versions follow the runner image and are not individually pinned. `ubuntu-24.04` is a GitHub runner label, not a digest-pinned container image. The workflow does not run any pipe-to-shell installer.
+All three jobs run on GitHub-hosted `ubuntu-24.04`. It uses preinstalled tools: Bash, Git, curl, coreutils, unzip, tar, grep, awk, Python 3 (standard library), and GitHub CLI. Their versions follow the runner image and are not individually pinned. The `ubuntu-24.04` runner image and the GitHub CLI (`gh`) preinstalled on it are not pinned to a specific version or digest, and GitHub may update them. `ubuntu-24.04` is a GitHub runner label, not a digest-pinned container image. The workflow does not run any pipe-to-shell installer.
 
 The workflow installs only the version file and the two release templates needed for these builds into `~/.local/share/godot/export_templates/4.4.1.stable/` on the runner. GitHub discards the hosted runner after the job.
